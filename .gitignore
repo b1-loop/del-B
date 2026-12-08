@@ -1,0 +1,23 @@
+# .NET
+bin/
+obj/
+*.user
+.vs/
+TestResults/
+
+# Node / React
+node_modules/
+dist/
+
+# Hemligheter och lokala inställningar: får aldrig checkas in
+.env
+.env.*
+!.env.example
+appsettings.Development.json
+appsettings.*.local.json
+*.pfx
+
+# Editor och OS
+.idea/
+.DS_Store
+Thumbs.db

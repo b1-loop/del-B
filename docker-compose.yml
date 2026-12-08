@@ -1,0 +1,43 @@
+# docker-compose.yml beskriver vilka containrar som behövs för att köra Serviceloggen lokalt.
+# Just nu finns bara databasen. API:t och frontenden läggs till senare.
+# Starta med:  docker compose up -d
+# Stoppa med:  docker compose down
+
+# En "service" är en container som compose startar och håller reda på.
+services:
+  # Namnet "db" är också adressen som andra containrar i filen når databasen på.
+  db:
+    # Den officiella PostgreSQL-imagen, låst till version 17 så att alla kör samma.
+    image: postgres:17
+
+    # Ett fast namn på containern, så att den är lätt att känna igen i "docker ps".
+    container_name: serviceloggen-db
+
+    # Miljövariabler som imagen läser första gången databasen skapas.
+    # ${...} hämtar värdet från filen .env, som inte ligger i Git.
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+    # Kopplar port 5433 på din dator till port 5432 i containern (vänster är datorn, höger är containern).
+    # Vi använder 5433 på datorn eftersom 5432 ofta redan är upptagen av en annan PostgreSQL.
+    # 127.0.0.1 betyder att bara din egen dator når databasen, inte andra på samma nätverk.
+    ports:
+      - "127.0.0.1:5433:5432"
+
+    # Sparar databasens filer i volymen db-data, så att datan finns kvar när containern tas bort.
+    volumes:
+      - db-data:/var/lib/postgresql/data
+
+    # Hälsokontroll: Docker frågar databasen var femte sekund om den tar emot anslutningar.
+    # Det används senare för att API:t ska vänta tills databasen är redo.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+# Volymerna som används ovan. Docker skapar och sköter dem.
+volumes:
+  db-data:

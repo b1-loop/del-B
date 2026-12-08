@@ -41,6 +41,13 @@ public class Issue
     // När problemet loggades, i UTC.
     public DateTime CreatedAt { get; private set; }
 
+    // Skiftledaren som stängde problemet. Saknas så länge problemet är öppet.
+    public int? ClosedById { get; private set; }
+
+    // När problemet stängdes, i UTC. Saknas så länge problemet är öppet.
+    // Ett stängt problem är arkiverat: det syns inte bland de öppna men finns kvar (KF-4).
+    public DateTime? ClosedAt { get; private set; }
+
     // Historiken som en privat lista. Bara klassens egna metoder kan lägga till i den.
     private readonly List<IssueEvent> _events = new();
 
@@ -110,6 +117,44 @@ public class Issue
 
         // toStatus är null eftersom en kommentar inte byter status.
         _events.Add(new IssueEvent(userId, IssueEventType.Comment, toStatus: null, trimmedComment, at));
+    }
+
+    // Stänger problemet och sparar vad som gjordes (US-1.6, KF-5).
+    // Att den som stänger är skiftledare kontrolleras i API:t, innan anropet kommer hit (MB-1).
+    public void Close(int userId, IssueStatus toStatus, string comment, DateTime at)
+    {
+        // Ett problem kan bara stängas en gång. Efter det är det arkiverat.
+        if (Status != IssueStatus.Open)
+        {
+            throw new DomainException("Problemet är redan stängt.");
+        }
+
+        // Det finns två sätt att stänga. "Öppen" är inte ett av dem.
+        if (toStatus is not (IssueStatus.Resolved or IssueStatus.CannotBeResolvedOnBoard))
+        {
+            throw new DomainException("Ett problem stängs som Åtgärdad eller Kan inte åtgärdas ombord.");
+        }
+
+        // Kommentaren krävs, så att nästa person som ser samma fel vet vad som har provats (KF-5).
+        if (string.IsNullOrWhiteSpace(comment))
+        {
+            throw new DomainException("Skriv vad som gjordes innan problemet stängs.");
+        }
+
+        // Här finns texten säkert. RequireText rensar mellanslag och kontrollerar längden.
+        var trimmedComment = RequireText(comment, "Kommentar", MaxCommentLength);
+
+        // Tiden måste vara i UTC, som alla andra tider i systemet.
+        if (at.Kind != DateTimeKind.Utc)
+        {
+            throw new ArgumentException("Tiden för stängningen måste anges i UTC.", nameof(at));
+        }
+
+        // Först nu, när alla kontroller har gått igenom, ändras problemet.
+        Status = toStatus;
+        ClosedById = userId;
+        ClosedAt = at;
+        _events.Add(new IssueEvent(userId, IssueEventType.Closed, toStatus, trimmedComment, at));
     }
 
     // Hjälpmetod som kontrollerar en text som användaren har skrivit och lämnar tillbaka den rensad.

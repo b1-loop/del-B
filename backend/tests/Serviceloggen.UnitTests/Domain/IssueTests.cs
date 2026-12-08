@@ -148,6 +148,116 @@ public class IssueTests
         Assert.Single(issue.Events);
     }
 
+    // Hjälpmetod för testerna nedan: skapar ett öppet problem som Ida (användare 7) loggade 19:10.
+    // Den finns för att varje test ska kunna börja med en kort rad i stället för sju argument.
+    private static Issue CreateOpenIssue()
+    {
+        return new Issue(workplaceId: 1, departureId: 3, categoryId: 2, createdById: 7, "Hytt 7312", "Låset går inte att låsa", Now);
+    }
+
+    // US-1.6, första kriteriet: skiftledaren skriver "Bytte låscylinder" och väljer Åtgärdad.
+    // Problemet får statusen, kommentaren sparas i historiken och problemet är arkiverat.
+    [Fact]
+    public void Close_AsResolvedWithComment_ClosesIssueAndAddsHistory()
+    {
+        // Givet: ett öppet problem.
+        var issue = CreateOpenIssue();
+        var closedAt = Now.AddHours(1);
+
+        // När: Anton (användare 9) stänger det som Åtgärdad.
+        issue.Close(userId: 9, IssueStatus.Resolved, "Bytte låscylinder", closedAt);
+
+        // Så: statusen är Åtgärdad, och det syns vem som stängde och när.
+        Assert.Equal(IssueStatus.Resolved, issue.Status);
+        Assert.Equal(9, issue.ClosedById);
+        Assert.Equal(closedAt, issue.ClosedAt);
+
+        // Så: sista händelsen i historiken är stängningen med kommentaren.
+        var closedEvent = issue.Events.Last();
+        Assert.Equal(IssueEventType.Closed, closedEvent.Type);
+        Assert.Equal(IssueStatus.Resolved, closedEvent.ToStatus);
+        Assert.Equal("Bytte låscylinder", closedEvent.Comment);
+        Assert.Equal(9, closedEvent.UserId);
+    }
+
+    // US-1.6, andra kriteriet: ett problem som inte går att lösa ombord arkiveras med den statusen.
+    [Fact]
+    public void Close_AsCannotBeResolvedOnBoard_SetsThatStatus()
+    {
+        // Givet: ett öppet problem.
+        var issue = CreateOpenIssue();
+
+        // När: skiftledaren stänger det som Kan inte åtgärdas ombord.
+        issue.Close(userId: 9, IssueStatus.CannotBeResolvedOnBoard, "Dörren måste bytas på varvet", Now.AddHours(1));
+
+        // Så: problemet har den statusen och är stängt.
+        Assert.Equal(IssueStatus.CannotBeResolvedOnBoard, issue.Status);
+        Assert.NotNull(issue.ClosedAt);
+    }
+
+    // US-1.6, tredje kriteriet: utan kommentar nekas stängningen, och problemet är fortfarande öppet.
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Close_BlankComment_ThrowsAndIssueStaysOpen(string blankComment)
+    {
+        // Givet: ett öppet problem.
+        var issue = CreateOpenIssue();
+
+        // När och Så: att stänga utan kommentar kastar ett regelbrott som ber om en förklaring.
+        var exception = Assert.Throws<DomainException>(() =>
+            issue.Close(userId: 9, IssueStatus.Resolved, blankComment, Now.AddHours(1)));
+        Assert.Contains("vad som gjordes", exception.Message);
+
+        // Så: ingenting har ändrats. Problemet är öppet och historiken har bara händelsen Skapad.
+        Assert.Equal(IssueStatus.Open, issue.Status);
+        Assert.Null(issue.ClosedAt);
+        Assert.Single(issue.Events);
+    }
+
+    // Ett problem kan inte "stängas" till statusen Öppen. Det finns bara två sätt att stänga.
+    [Fact]
+    public void Close_WithStatusOpen_Throws()
+    {
+        // Givet: ett öppet problem.
+        var issue = CreateOpenIssue();
+
+        // När och Så: att ange Öppen som ny status nekas.
+        Assert.Throws<DomainException>(() => issue.Close(userId: 9, IssueStatus.Open, "En kommentar", Now.AddHours(1)));
+    }
+
+    // Ett stängt problem är arkiverat och kan inte stängas en gång till med en annan status.
+    [Fact]
+    public void Close_AlreadyClosedIssue_ThrowsAndKeepsFirstClosing()
+    {
+        // Givet: ett problem som redan är stängt som Åtgärdad.
+        var issue = CreateOpenIssue();
+        issue.Close(userId: 9, IssueStatus.Resolved, "Bytte låscylinder", Now.AddHours(1));
+
+        // När och Så: ett nytt försök att stänga nekas.
+        Assert.Throws<DomainException>(() =>
+            issue.Close(userId: 9, IssueStatus.CannotBeResolvedOnBoard, "Ångrade mig", Now.AddHours(2)));
+
+        // Så: den första stängningen gäller, och historiken har fortfarande två händelser.
+        Assert.Equal(IssueStatus.Resolved, issue.Status);
+        Assert.Equal(2, issue.Events.Count);
+    }
+
+    // MB-2: historiken för ett stängt problem ska inte kunna byggas på. Ett stängt problem kan inte kommenteras.
+    [Fact]
+    public void AddComment_ClosedIssue_ThrowsAndAddsNothing()
+    {
+        // Givet: ett stängt problem med två händelser, Skapad och Stängd.
+        var issue = CreateOpenIssue();
+        issue.Close(userId: 9, IssueStatus.Resolved, "Bytte låscylinder", Now.AddHours(1));
+
+        // När och Så: en kommentar efter stängningen nekas.
+        Assert.Throws<DomainException>(() => issue.AddComment(userId: 8, "En sen kommentar", Now.AddHours(2)));
+
+        // Så: historiken är oförändrad.
+        Assert.Equal(2, issue.Events.Count);
+    }
+
     // En plats som är längre än gränsen ska nekas, så att ingen kan fylla databasen med orimligt långa texter.
     [Fact]
     public void Constructor_TooLongLocation_ThrowsDomainException()

@@ -1,0 +1,89 @@
+using Serviceloggen.Domain.Entities;
+using Serviceloggen.Domain.Enums;
+using Serviceloggen.Domain.Exceptions;
+
+namespace Serviceloggen.UnitTests.Domain;
+
+// Enhetstester för entiteten Issue.
+// De bevisar acceptanskriterierna för att logga ett problem (US-1.1 och US-1.7).
+public class IssueTests
+{
+    // En påhittad tidpunkt som testerna använder som "nu", i UTC.
+    private static readonly DateTime Now = new(2026, 12, 8, 19, 10, 0, DateTimeKind.Utc);
+
+    // US-1.1, första kriteriet: ett problem ombord sparas med status Öppen,
+    // fartyget, den pågående avgången, tiden och vem som loggade.
+    [Fact]
+    public void Constructor_ShipIssue_IsOpenWithAllValues()
+    {
+        // När: Ida (användare 7) loggar ett problem på fartyget (arbetsplats 1) under avgång 3.
+        var issue = new Issue(
+            workplaceId: 1,
+            departureId: 3,
+            categoryId: 2,
+            createdById: 7,
+            location: "Hytt 7312",
+            description: "Låset går inte att låsa",
+            createdAt: Now);
+
+        // Så: problemet är öppet och har alla värden.
+        Assert.Equal(IssueStatus.Open, issue.Status);
+        Assert.Equal(1, issue.WorkplaceId);
+        Assert.Equal(3, issue.DepartureId);
+        Assert.Equal(2, issue.CategoryId);
+        Assert.Equal(7, issue.CreatedById);
+        Assert.Equal("Hytt 7312", issue.Location);
+        Assert.Equal("Låset går inte att låsa", issue.Description);
+        Assert.Equal(Now, issue.CreatedAt);
+    }
+
+    // US-1.7, första kriteriet: ett problem i terminalen kopplas till terminalen och inte till någon avgång.
+    [Fact]
+    public void Constructor_TerminalIssue_HasNoDeparture()
+    {
+        // När: Omar loggar ett problem i terminalen (arbetsplats 2) utan avgång.
+        var issue = new Issue(
+            workplaceId: 2,
+            departureId: null,
+            categoryId: 4,
+            createdById: 8,
+            location: "Gate B",
+            description: "Skylten sitter felvänd",
+            createdAt: Now);
+
+        // Så: problemet hör till terminalen, saknar avgång och är öppet.
+        Assert.Equal(2, issue.WorkplaceId);
+        Assert.Null(issue.DepartureId);
+        Assert.Equal(IssueStatus.Open, issue.Status);
+    }
+
+    // US-1.1, andra kriteriet: saknas plats eller beskrivning sparas inget, och användaren får veta vad som saknas.
+    // Varje rad anger plats, beskrivning och vilket ord felmeddelandet ska innehålla.
+    [Theory]
+    [InlineData("", "Låset går inte att låsa", "Plats")]
+    [InlineData("   ", "Låset går inte att låsa", "Plats")]
+    [InlineData("Hytt 7312", "", "Beskrivning")]
+    [InlineData("Hytt 7312", "   ", "Beskrivning")]
+    public void Constructor_BlankLocationOrDescription_ThrowsDomainException(
+        string location, string description, string expectedField)
+    {
+        // När och Så: att logga problemet ska kasta ett regelbrott.
+        var exception = Assert.Throws<DomainException>(() =>
+            new Issue(workplaceId: 1, departureId: 3, categoryId: 2, createdById: 7, location, description, Now));
+
+        // Så: felets text pekar ut vilket fält som saknas.
+        Assert.Contains(expectedField, exception.Message);
+    }
+
+    // En plats som är längre än gränsen ska nekas, så att ingen kan fylla databasen med orimligt långa texter.
+    [Fact]
+    public void Constructor_TooLongLocation_ThrowsDomainException()
+    {
+        // Givet: en plats som är ett tecken längre än tillåtet.
+        var tooLongLocation = new string('a', Issue.MaxLocationLength + 1);
+
+        // När och Så: att logga problemet ska kasta ett regelbrott.
+        Assert.Throws<DomainException>(() =>
+            new Issue(workplaceId: 1, departureId: 3, categoryId: 2, createdById: 7, tooLongLocation, "Text", Now));
+    }
+}

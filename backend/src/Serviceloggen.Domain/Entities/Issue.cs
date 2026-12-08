@@ -12,6 +12,7 @@ public class Issue
     // "public const" gör att andra lager kan läsa värdena utan att kunna ändra dem.
     public const int MaxLocationLength = 100;
     public const int MaxDescriptionLength = 1000;
+    public const int MaxCommentLength = 1000;
 
     // Databasens nyckel.
     public int Id { get; private set; }
@@ -86,6 +87,29 @@ public class Issue
 
         // Historiken börjar med händelsen "Skapad", så att det syns vem som loggade och när.
         _events.Add(new IssueEvent(createdById, IssueEventType.Created, IssueStatus.Open, comment: null, createdAt));
+    }
+
+    // Lägger till en kommentar i historiken, t.ex. "tekniker kallad" (US-1.5).
+    // Kommentaren ändrar inte statusen. Den visar bara vad som har gjorts hittills.
+    public void AddComment(int userId, string comment, DateTime at)
+    {
+        // Ett stängt problem är arkiverat. Kommer felet tillbaka loggas ett nytt problem i stället.
+        if (Status != IssueStatus.Open)
+        {
+            throw new DomainException("Problemet är stängt och kan inte kommenteras.");
+        }
+
+        // En tom kommentar sparas inte (US-1.5, andra kriteriet).
+        var trimmedComment = RequireText(comment, "Kommentar", MaxCommentLength);
+
+        // Tiden måste vara i UTC, som alla andra tider i systemet.
+        if (at.Kind != DateTimeKind.Utc)
+        {
+            throw new ArgumentException("Tiden för kommentaren måste anges i UTC.", nameof(at));
+        }
+
+        // toStatus är null eftersom en kommentar inte byter status.
+        _events.Add(new IssueEvent(userId, IssueEventType.Comment, toStatus: null, trimmedComment, at));
     }
 
     // Hjälpmetod som kontrollerar en text som användaren har skrivit och lämnar tillbaka den rensad.

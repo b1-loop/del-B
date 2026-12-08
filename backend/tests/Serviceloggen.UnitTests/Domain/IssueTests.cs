@@ -108,6 +108,46 @@ public class IssueTests
         Assert.Single(issue.Events);
     }
 
+    // US-1.5, första kriteriet: en kommentar på ett öppet problem syns i historiken med vem och när.
+    [Fact]
+    public void AddComment_OpenIssue_AddsCommentToHistory()
+    {
+        // Givet: ett öppet problem som Ida (användare 7) loggade 19:10.
+        var issue = new Issue(workplaceId: 1, departureId: 3, categoryId: 2, createdById: 7, "Hytt 7312", "Låset går inte att låsa", Now);
+        var commentedAt = Now.AddMinutes(30);
+
+        // När: Omar (användare 8) kommenterar en halvtimme senare.
+        issue.AddComment(userId: 8, "  Tekniker kallad  ", commentedAt);
+
+        // Så: historiken har två händelser, och den sista är kommentaren med vem, text och tid.
+        Assert.Equal(2, issue.Events.Count);
+        var commentEvent = issue.Events.Last();
+        Assert.Equal(IssueEventType.Comment, commentEvent.Type);
+        Assert.Equal(8, commentEvent.UserId);
+        Assert.Equal("Tekniker kallad", commentEvent.Comment);
+        Assert.Equal(commentedAt, commentEvent.At);
+
+        // Så: en kommentar byter inte status. Problemet är fortfarande öppet.
+        Assert.Null(commentEvent.ToStatus);
+        Assert.Equal(IssueStatus.Open, issue.Status);
+    }
+
+    // US-1.5, andra kriteriet: en tom kommentar sparas inte.
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void AddComment_BlankComment_ThrowsAndAddsNothing(string blankComment)
+    {
+        // Givet: ett öppet problem med bara händelsen Skapad.
+        var issue = new Issue(workplaceId: 1, departureId: 3, categoryId: 2, createdById: 7, "Hytt 7312", "Låset går inte att låsa", Now);
+
+        // När och Så: en tom kommentar kastar ett regelbrott.
+        Assert.Throws<DomainException>(() => issue.AddComment(userId: 8, blankComment, Now.AddMinutes(30)));
+
+        // Så: inget har lagts till i historiken.
+        Assert.Single(issue.Events);
+    }
+
     // En plats som är längre än gränsen ska nekas, så att ingen kan fylla databasen med orimligt långa texter.
     [Fact]
     public void Constructor_TooLongLocation_ThrowsDomainException()

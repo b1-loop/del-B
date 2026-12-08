@@ -38,8 +38,30 @@ public class Handover
     // så det kan aldrig hamna i otakt med AcknowledgedAt.
     public bool IsAcknowledged => AcknowledgedAt is not null;
 
+    // Problemen som följde med, som en privat lista. Den fylls en gång, i konstruktorn.
+    private readonly List<HandoverIssue> _issues = new();
+
+    // Problemen så som andra får se dem: en skrivskyddad vy.
+    // Listan är en ögonblicksbild av vad som var öppet vid skiftbytet och går inte att ändra efteråt.
+    public IReadOnlyCollection<HandoverIssue> Issues => _issues.AsReadOnly();
+
+    // En tom konstruktor som bara EF Core använder när en överlämning läses upp ur databasen.
+    // Utan den skulle EF Core inte kunna skapa objektet, eftersom listan med problem inte är en kolumn.
+    private Handover()
+    {
+        Comment = null!;
+    }
+
     // Skapar en överlämning (US-2.1). Den är okvitterad från början.
-    public Handover(int fromShiftId, int? toShiftId, int handedOverById, string comment, DateTime handedOverAt)
+    // openIssueIds är alla öppna problem på arbetsplatsen. Application hämtar dem,
+    // så att den som lämnar över inte kan välja bort något.
+    public Handover(
+        int fromShiftId,
+        int? toShiftId,
+        int handedOverById,
+        string comment,
+        DateTime handedOverAt,
+        IEnumerable<int> openIssueIds)
     {
         // Kommentaren krävs alltid, även när det inte finns några öppna problem.
         if (string.IsNullOrWhiteSpace(comment))
@@ -66,6 +88,13 @@ public class Handover
         HandedOverById = handedOverById;
         Comment = trimmedComment;
         HandedOverAt = handedOverAt;
+
+        // Distinct tar bort dubbletter, så att samma problem inte kan stå två gånger i en överlämning.
+        // En tom lista är tillåten: utan öppna problem räcker kommentaren (US-2.1, tredje kriteriet).
+        foreach (var issueId in openIssueIds.Distinct())
+        {
+            _issues.Add(new HandoverIssue(issueId));
+        }
     }
 
     // Kvitterar överlämningen: sparar vem som har läst den och när (US-2.2).

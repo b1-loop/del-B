@@ -11,9 +11,50 @@ public class HandoverTests
     private static readonly DateTime HandedOverAt = new(2026, 12, 8, 22, 0, 0, DateTimeKind.Utc);
 
     // Hjälpmetod: en okvitterad överlämning från skift 2 till skift 3, gjord av Anton (användare 9).
-    private static Handover CreateHandover()
+    // "params int[]" gör att testet kan räkna upp problemens id direkt, t.ex. CreateHandover(12, 15),
+    // eller utelämna dem helt för en överlämning utan öppna problem.
+    private static Handover CreateHandover(params int[] openIssueIds)
     {
-        return new Handover(fromShiftId: 2, toShiftId: 3, handedOverById: 9, "Tekniker kommer 06:00", HandedOverAt);
+        return new Handover(fromShiftId: 2, toShiftId: 3, handedOverById: 9, "Tekniker kommer 06:00", HandedOverAt, openIssueIds);
+    }
+
+    // US-2.1, första kriteriet: alla öppna problem som skickas in följer med överlämningen.
+    [Fact]
+    public void Constructor_WithOpenIssues_IncludesAllOfThem()
+    {
+        // När: överlämningen skapas med tre öppna problem.
+        var handover = CreateHandover(12, 15, 21);
+
+        // Så: alla tre finns med, varken fler eller färre.
+        var includedIssueIds = handover.Issues.Select(handoverIssue => handoverIssue.IssueId);
+        Assert.Equal(new[] { 12, 15, 21 }, includedIssueIds);
+    }
+
+    // US-2.1, tredje kriteriet: utan öppna problem går överlämningen igenom med bara en kommentar.
+    [Fact]
+    public void Constructor_WithoutOpenIssues_IsAllowedWithOnlyComment()
+    {
+        // När: överlämningen skapas utan några problem.
+        var handover = CreateHandover();
+
+        // Så: listan är tom, och kommentaren är sparad.
+        Assert.Empty(handover.Issues);
+        Assert.Equal("Tekniker kommer 06:00", handover.Comment);
+    }
+
+    // Listan över problem är en ögonblicksbild. Ingen ska kunna plocka bort ett problem efteråt.
+    [Fact]
+    public void Issues_ModifiedFromOutside_Throws()
+    {
+        // Givet: en överlämning med två problem.
+        var handover = CreateHandover(12, 15);
+
+        // När: någon försöker behandla listan som en vanlig lista som går att ändra.
+        var issues = (ICollection<HandoverIssue>)handover.Issues;
+
+        // Så: att tömma listan nekas, och båda problemen finns kvar.
+        Assert.Throws<NotSupportedException>(() => issues.Clear());
+        Assert.Equal(2, handover.Issues.Count);
     }
 
     // US-2.1, andra kriteriet: överlämningen sparas med kommentaren, tiden och vem som lämnade över.
@@ -44,7 +85,7 @@ public class HandoverTests
     {
         // När och Så: att lämna över utan kommentar kastar ett regelbrott.
         Assert.Throws<DomainException>(() =>
-            new Handover(fromShiftId: 2, toShiftId: 3, handedOverById: 9, blankComment, HandedOverAt));
+            new Handover(fromShiftId: 2, toShiftId: 3, handedOverById: 9, blankComment, HandedOverAt, openIssueIds: [12]));
     }
 
     // US-2.2: när mottagaren kvitterar sparas vem som kvitterade och när,

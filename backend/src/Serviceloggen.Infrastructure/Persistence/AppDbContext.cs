@@ -35,4 +35,13 @@ public class AppDbContext : DbContext
 
     // Raderna i kopplingen till problem (HandoverIssue) nås på samma sätt genom sin överlämning.
     public DbSet<Handover> Handovers => Set<Handover>();
+
+    // EF Core anropar metoden en gång, när den bygger upp sin bild av tabellerna.
+    // "override" betyder att vi ersätter den tomma metod som finns i DbContext med vår egen.
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        // Letar upp alla konfigurationsklasser i det här projektet (t.ex. RouteConfiguration)
+        // och kör dem. En ny konfigurationsklass börjar därför gälla utan att den här filen ändras.
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
+    }
 }

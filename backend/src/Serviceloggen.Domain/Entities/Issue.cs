@@ -40,6 +40,22 @@ public class Issue
     // När problemet loggades, i UTC.
     public DateTime CreatedAt { get; private set; }
 
+    // Historiken som en privat lista. Bara klassens egna metoder kan lägga till i den.
+    private readonly List<IssueEvent> _events = new();
+
+    // Historiken så som andra får se den: en skrivskyddad vy.
+    // Den som läser kan gå igenom händelserna men inte lägga till, ändra eller ta bort (MB-2).
+    public IReadOnlyCollection<IssueEvent> Events => _events.AsReadOnly();
+
+    // En tom konstruktor som bara EF Core använder när ett problem läses upp ur databasen.
+    // Utan den skulle EF Core köra konstruktorn nedanför och lägga till en ny "Skapad"-händelse vid varje läsning.
+    // "null!" betyder "värdet sätts strax": EF Core fyller i texterna från databasen direkt efteråt.
+    private Issue()
+    {
+        Location = null!;
+        Description = null!;
+    }
+
     // Loggar ett nytt problem (US-1.1). Statusen är ingen parameter:
     // den som loggar kan inte välja något annat än Öppen.
     public Issue(
@@ -67,6 +83,9 @@ public class Issue
         CreatedById = createdById;
         CreatedAt = createdAt;
         Status = IssueStatus.Open;
+
+        // Historiken börjar med händelsen "Skapad", så att det syns vem som loggade och när.
+        _events.Add(new IssueEvent(createdById, IssueEventType.Created, IssueStatus.Open, comment: null, createdAt));
     }
 
     // Hjälpmetod som kontrollerar en text som användaren har skrivit och lämnar tillbaka den rensad.

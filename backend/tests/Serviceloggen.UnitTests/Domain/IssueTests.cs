@@ -75,6 +75,39 @@ public class IssueTests
         Assert.Contains(expectedField, exception.Message);
     }
 
+    // Historiken ska börja med en händelse av typen Skapad, med vem som loggade och när.
+    [Fact]
+    public void Constructor_NewIssue_HasCreatedEventInHistory()
+    {
+        // När: Ida (användare 7) loggar ett problem.
+        var issue = new Issue(workplaceId: 1, departureId: 3, categoryId: 2, createdById: 7, "Hytt 7312", "Låset går inte att låsa", Now);
+
+        // Så: historiken har exakt en händelse. Assert.Single kräver det och lämnar tillbaka händelsen.
+        var createdEvent = Assert.Single(issue.Events);
+        Assert.Equal(IssueEventType.Created, createdEvent.Type);
+        Assert.Equal(7, createdEvent.UserId);
+        Assert.Equal(IssueStatus.Open, createdEvent.ToStatus);
+        Assert.Equal(Now, createdEvent.At);
+        Assert.Null(createdEvent.Comment);
+    }
+
+    // MB-2: historiken går bara att lägga till i genom problemets egna metoder.
+    // Den som får tag på listan utifrån ska inte kunna tömma den eller ta bort något.
+    [Fact]
+    public void Events_ModifiedFromOutside_Throws()
+    {
+        // Givet: ett problem med sin första händelse.
+        var issue = new Issue(workplaceId: 1, departureId: 3, categoryId: 2, createdById: 7, "Hytt 7312", "Låset går inte att låsa", Now);
+
+        // När: någon försöker behandla historiken som en vanlig lista som går att ändra.
+        var history = (ICollection<IssueEvent>)issue.Events;
+
+        // Så: både att tömma listan och att ta bort en händelse nekas, och historiken är orörd.
+        Assert.Throws<NotSupportedException>(() => history.Clear());
+        Assert.Throws<NotSupportedException>(() => history.Remove(issue.Events.First()));
+        Assert.Single(issue.Events);
+    }
+
     // En plats som är längre än gränsen ska nekas, så att ingen kan fylla databasen med orimligt långa texter.
     [Fact]
     public void Constructor_TooLongLocation_ThrowsDomainException()

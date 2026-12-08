@@ -1,3 +1,5 @@
+using Serviceloggen.Infrastructure;
+
 // Program.cs är startpunkten för API:t. Filen gör två saker i tur och ordning:
 // 1. Registrerar de tjänster som appen behöver (allt före builder.Build()).
 // 2. Bestämmer vad som händer med varje HTTP-anrop (allt efter builder.Build()).
@@ -8,6 +10,17 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Talar om att vi använder controllers, alltså klasser där varje metod svarar på en endpoint.
 builder.Services.AddControllers();
+
+// Hämtar anslutningssträngen till databasen från inställningarna (user secrets lokalt, miljövariabler i drift).
+// Den innehåller lösenordet och får därför aldrig stå i koden eller i appsettings.json.
+// "??" betyder "om värdet saknas": då vägrar appen starta och säger varför,
+// i stället för att krascha senare vid första anropet mot databasen.
+var connectionString = builder.Configuration.GetConnectionString("Default")
+    ?? throw new InvalidOperationException(
+        "Anslutningssträngen 'ConnectionStrings:Default' saknas. Sätt den med user secrets lokalt eller som miljövariabel i drift.");
+
+// Registrerar databasen och övriga tjänster från Infrastructure för dependency injection.
+builder.Services.AddInfrastructure(connectionString);
 
 // Bygger den färdiga appen. Efter den här raden går det inte att registrera fler tjänster.
 var app = builder.Build();

@@ -1,0 +1,47 @@
+# CI för Serviceloggen: bygger backend och kör alla tester.
+# Syftet är att ingen ändring ska komma in i main utan att ha byggts och testats.
+
+# Namnet som visas på fliken Actions och på varje PR.
+name: CI
+
+# När workflowen ska köras.
+on:
+  # Vid varje PR, så att resultatet syns innan något mergas.
+  pull_request:
+  # Vid varje push till main, så att vi ser att main fortfarande är hel efter en merge.
+  push:
+    branches: [main]
+
+# Ett jobb är en uppgift som körs på en egen, tom dator hos GitHub.
+jobs:
+  backend:
+    # Namnet som visas i listan över kontroller på PR:en.
+    name: Bygg och testa backend
+    # Datorn kör Linux. Det är samma system som appen senare körs på i Docker.
+    runs-on: ubuntu-latest
+
+    # Stegen körs uppifrån och ner. Om ett steg misslyckas stannar jobbet och blir rött.
+    steps:
+      # Hämtar koden från repot till datorn.
+      - name: Hämta koden
+        uses: actions/checkout@v7
+
+      # Installerar .NET 10. "10.0.x" betyder den senaste rättningen av version 10.
+      - name: Installera .NET 10
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      # Laddar ner NuGet-paketen som projekten behöver.
+      - name: Hämta paket
+        run: dotnet restore backend/Serviceloggen.sln
+
+      # Bygger alla projekt i Release, samma läge som används i drift.
+      # --no-restore: paketen är redan hämtade i steget ovan.
+      - name: Bygg
+        run: dotnet build backend/Serviceloggen.sln --no-restore --configuration Release
+
+      # Kör alla enhetstester och integrationstester.
+      # --no-build: allt är redan byggt i steget ovan.
+      - name: Kör testerna
+        run: dotnet test backend/Serviceloggen.sln --no-build --configuration Release

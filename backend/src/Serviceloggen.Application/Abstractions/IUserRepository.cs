@@ -11,4 +11,8 @@ public interface IUserRepository
     // Hämtar användaren med ett visst anställningsnummer, eller null om ingen sådan finns.
     // Frågetecknet i "User?" betyder att svaret kan saknas, så den som anropar måste hantera det.
     Task<User?> GetByEmployeeNumberAsync(string employeeNumber);
+
+    // Sparar de ändringar som har gjorts på användare som hämtats genom det här repositoryt,
+    // t.ex. att ett misslyckat inloggningsförsök har räknats (MB-6).
+    Task SaveChangesAsync();
 }

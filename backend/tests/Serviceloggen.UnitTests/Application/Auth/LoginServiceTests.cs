@@ -92,6 +92,71 @@ public class LoginServiceTests
         Assert.NotNull(result);
     }
 
+    [Fact]
+    public async Task Login_FiveWrongPasswords_LocksOutEvenTheRightPassword()
+    {
+        // MB-6: givet fem misslyckade inloggningar på samma konto inom 15 minuter.
+        await FailLoginAsync("1002", times: 5, from: Now);
+
+        // När: jag försöker igen, nu med rätt lösenord. Så: kontot är låst och jag släpps inte in.
+        var result = await _service.LoginAsync("1002", "ratt-losenord", Now.AddMinutes(5));
+
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task Login_FourWrongPasswordsThenRight_Succeeds()
+    {
+        // Fyra fel är under gränsen. Den som till slut skriver rätt ska komma in.
+        await FailLoginAsync("1002", times: 4, from: Now);
+
+        var result = await _service.LoginAsync("1002", "ratt-losenord", Now.AddMinutes(4));
+
+        Assert.NotNull(result);
+    }
+
+    [Fact]
+    public async Task Login_LockedAccountAfter15Minutes_SucceedsAgain()
+    {
+        // Låsningen är tillfällig. Den började vid det femte felet, fyra minuter efter det första.
+        await FailLoginAsync("1002", times: 5, from: Now);
+        var lockedAt = Now.AddMinutes(4);
+
+        var result = await _service.LoginAsync("1002", "ratt-losenord", lockedAt.AddMinutes(15));
+
+        Assert.NotNull(result);
+    }
+
+    [Fact]
+    public async Task Login_WrongPassword_SavesTheFailedAttempt()
+    {
+        // Räkningen måste sparas. Annars börjar varje försök om från noll och kontot låses aldrig.
+        await _service.LoginAsync("1002", "fel-losenord", Now);
+
+        Assert.Equal(1, _users.Saves);
+    }
+
+    [Fact]
+    public async Task Login_LockedAccount_StillDoesPasswordWork()
+    {
+        // MB-6: svarstiden ska inte avslöja att kontot finns och är låst.
+        await FailLoginAsync("1002", times: 5, from: Now);
+        _passwordHasher.HashCalls = 0;
+
+        await _service.LoginAsync("1002", "ratt-losenord", Now.AddMinutes(5));
+
+        Assert.Equal(1, _passwordHasher.HashCalls);
+    }
+
+    // Hjälpmetod: gör ett antal inloggningsförsök med fel lösenord, med en minuts mellanrum.
+    private async Task FailLoginAsync(string employeeNumber, int times, DateTime from)
+    {
+        for (var i = 0; i < times; i++)
+        {
+            await _service.LoginAsync(employeeNumber, "fel-losenord", from.AddMinutes(i));
+        }
+    }
+
     // --- Låtsasversioner (fakes) av kontrakten ---
 
     // En användarlista i minnet i stället för en databas. Räknar också hur många gånger någon har frågat.
@@ -108,6 +173,16 @@ public class LoginServiceTests
         {
             Lookups++;
             return Task.FromResult(_users.SingleOrDefault(user => user.EmployeeNumber == employeeNumber));
+        }
+
+        // Räknar hur många gånger någon har bett om att spara.
+        public int Saves { get; private set; }
+
+        // Användarna ligger redan i minnet, så det finns inget att spara. Faken räknar bara anropen.
+        public Task SaveChangesAsync()
+        {
+            Saves++;
+            return Task.CompletedTask;
         }
     }
 

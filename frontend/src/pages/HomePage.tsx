@@ -1,8 +1,10 @@
-import { roleLabels } from '../api/auth.ts'
 import { useAuth } from '../auth/AuthContext.ts'
+import { OpenIssues } from './OpenIssues.tsx'
 
-// Startsidan efter inloggning. Just nu en tillfällig vy som visar att inloggningen fungerade.
-// Den byts mot den riktiga startvyn, öppna problem på användarens arbetsplats (US-1.4).
+// Startsidan efter inloggning. Den väljer vy efter vem som är inloggad (US-5.1):
+// personal och skiftledare har en arbetsplats och ser dess öppna problem,
+// ruttansvarig och admin har ingen arbetsplats och får en kort text.
+// Det här valet är bara för att visa rätt sak. Vad var och en får se avgörs av API:t.
 export function HomePage() {
   const { state, logout } = useAuth()
 
@@ -12,12 +14,20 @@ export function HomePage() {
     return null
   }
 
+  const { user } = state
+
   return (
     <main className="screen">
-      <div className="sec">Inloggad</div>
-      <p>
-        Du är inloggad som {state.user.name} ({roleLabels[state.user.role]}).
-      </p>
+      {user.workplaceId !== null ? (
+        <OpenIssues workplaceId={user.workplaceId} />
+      ) : (
+        <p className="empty">
+          {user.role === 'RouteManager'
+            ? 'Vyn för ruttansvarig är inte byggd än.'
+            : 'Ditt konto är inte kopplat till någon arbetsplats, så det finns inga problem att visa.'}
+        </p>
+      )}
+
       <button className="btn ghost" type="button" onClick={logout}>
         Logga ut
       </button>

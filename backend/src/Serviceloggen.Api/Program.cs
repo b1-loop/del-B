@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
+using Serviceloggen.Api.ErrorHandling;
 using Serviceloggen.Application.Abstractions;
 using Serviceloggen.Application.Auth;
+using Serviceloggen.Application.Issues;
 using Serviceloggen.Infrastructure;
 using Serviceloggen.Infrastructure.Persistence;
 using Serviceloggen.Infrastructure.Security;
@@ -40,6 +42,7 @@ builder.Services.AddInfrastructure(connectionString, jwtSettings);
 // Registrerar användningsfallen från Application. Scoped, alltså en per HTTP-anrop,
 // eftersom LoginService använder IUserRepository som också är scoped.
 builder.Services.AddScoped<LoginService>();
+builder.Services.AddScoped<IssueService>();
 
 // Autentisering: talar om hur API:t tar reda på vem som anropar. "JwtBearer" betyder att token
 // skickas i rubriken "Authorization: Bearer <token>" i varje anrop.
@@ -87,6 +90,11 @@ builder.Services.AddAuthorization(options =>
         .Build();
 });
 
+// Central felhantering. AddProblemDetails slår på formatet ProblemDetails för felsvar,
+// och AddExceptionHandler talar om vilken klass som ska ta hand om undantag.
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<ApiExceptionHandler>();
+
 // Bygger den färdiga appen. Efter den här raden går det inte att registrera fler tjänster.
 var app = builder.Build();
 
@@ -105,6 +113,10 @@ if (app.Configuration.GetValue<bool>("Database:InitializeOnStartup"))
 }
 
 // Härifrån beskrivs kedjan som varje anrop passerar, uppifrån och ner (middleware).
+
+// Felhanteringen ligger först, eftersom den bara kan fånga fel från det som kommer efter den i kedjan.
+// Kastas ett undantag längre ner lämnas det till ApiExceptionHandler.
+app.UseExceptionHandler();
 
 // Skickar anrop som kommer via http vidare till https, så att trafiken är krypterad.
 app.UseHttpsRedirection();

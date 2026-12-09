@@ -18,6 +18,12 @@ public class DatabaseSeeder
     private const int DaysBack = 2;
     private const int DaysAhead = 14;
 
+    // Namnen på rutten och arbetsplatserna i testdatan. Seedern slår upp sina egna rader på namn,
+    // aldrig som "det enda fartyget". Annars hade API:t inte startat den dag det finns två fartyg.
+    private const string RouteName = "Göteborg–Kiel";
+    private const string ShipName = "M/S Nordvåg";
+    private const string TerminalName = "Terminal Göteborg";
+
     // Schemat är tänkt i svensk tid ("skiftet börjar 06:00"), men databasen sparar UTC.
     // Tidszonen håller reda på sommar- och vintertid när vi räknar om.
     private static readonly TimeZoneInfo SwedishTime = TimeZoneInfo.FindSystemTimeZoneById("Europe/Stockholm");
@@ -83,13 +89,13 @@ public class DatabaseSeeder
     private async Task SeedBaseDataAsync(string testPassword)
     {
         // Omgång 1: rutten. Den måste sparas först, eftersom arbetsplatserna behöver dess id.
-        var route = new Route("Göteborg–Kiel");
+        var route = new Route(RouteName);
         _db.Routes.Add(route);
         await _db.SaveChangesAsync();
 
         // Omgång 2: arbetsplatser och kategorier. Efter SaveChangesAsync ovan har route.Id fått sitt värde.
-        var ship = new Workplace(route.Id, WorkplaceType.Ship, "M/S Nordvåg");
-        var terminal = new Workplace(route.Id, WorkplaceType.Terminal, "Terminal Göteborg");
+        var ship = new Workplace(route.Id, WorkplaceType.Ship, ShipName);
+        var terminal = new Workplace(route.Id, WorkplaceType.Terminal, TerminalName);
         _db.Workplaces.AddRange(ship, terminal);
 
         // Kategorierna. Det finns ingen kategori för säkerhet (KF-9), och entiteten vägrar skapa en.
@@ -124,7 +130,7 @@ public class DatabaseSeeder
     private async Task EnsureRouteManagerAsync()
     {
         var routeId = await _db.Routes
-            .Where(route => route.Name == "Göteborg–Kiel")
+            .Where(route => route.Name == RouteName)
             .Select(route => route.Id)
             .SingleAsync();
         var saraId = await _db.Users
@@ -148,8 +154,8 @@ public class DatabaseSeeder
     {
         // Hämtar arbetsplatserna och skiftledarna ur databasen. Vid en omstart finns de redan där,
         // så metoden kan inte räkna med variabler från SeedBaseDataAsync.
-        var ship = await _db.Workplaces.SingleAsync(workplace => workplace.Type == WorkplaceType.Ship);
-        var terminal = await _db.Workplaces.SingleAsync(workplace => workplace.Type == WorkplaceType.Terminal);
+        var ship = await _db.Workplaces.SingleAsync(workplace => workplace.Name == ShipName);
+        var terminal = await _db.Workplaces.SingleAsync(workplace => workplace.Name == TerminalName);
 
         // En uppslagstabell från anställningsnummer till id, t.ex. leaderIds["1002"] ger Antons id.
         var leaderIds = await _db.Users
@@ -201,8 +207,8 @@ public class DatabaseSeeder
     // så testdatan följer samma regler som riktiga problem och får en riktig historik.
     private async Task SeedExampleIssuesAsync(DateTime utcNow)
     {
-        var ship = await _db.Workplaces.SingleAsync(workplace => workplace.Type == WorkplaceType.Ship);
-        var terminal = await _db.Workplaces.SingleAsync(workplace => workplace.Type == WorkplaceType.Terminal);
+        var ship = await _db.Workplaces.SingleAsync(workplace => workplace.Name == ShipName);
+        var terminal = await _db.Workplaces.SingleAsync(workplace => workplace.Name == TerminalName);
 
         // Uppslagstabeller, så att vi kan skriva categoryIds["Hytt"] och userIds["1001"] i stället för siffror.
         var categoryIds = await _db.Categories.ToDictionaryAsync(category => category.Name, category => category.Id);

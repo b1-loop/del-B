@@ -17,7 +17,11 @@ public class HealthEndpointTests : IClassFixture<WebApplicationFactory<Program>>
     // xUnit skickar in fabriken i konstruktorn. Vi ber den om en klient som är kopplad till vårt API.
     public HealthEndpointTests(WebApplicationFactory<Program> factory)
     {
-        _client = factory.CreateClient();
+        // API:t vägrar starta utan anslutningssträng. Hälsokontrollen rör aldrig databasen,
+        // så testet ger ett påhittat värde. UseSetting sätter en inställning bara för den här testkörningen.
+        _client = factory
+            .WithWebHostBuilder(builder => builder.UseSetting("ConnectionStrings:Default", "Host=anvands-inte"))
+            .CreateClient();
     }
 
     // Namnet följer mönstret Metod_Situation_FörväntatResultat, så att en testrapport går att läsa.

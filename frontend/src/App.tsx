@@ -1,17 +1,19 @@
+import { Navigate, Route, Routes } from 'react-router'
 import { roleLabels } from './api/auth.ts'
 import { useAuth } from './auth/AuthContext.ts'
+import { GuestOnly } from './auth/GuestOnly.tsx'
+import { RequireAuth } from './auth/RequireAuth.tsx'
+import { HomePage } from './pages/HomePage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
 
-// App är appens yttersta komponent. Den ritar sidhuvudet och väljer vy efter inloggningsläget.
-// En komponent är en funktion som lämnar tillbaka det som ska visas, skrivet i JSX:
-// det ser ut som HTML men ligger i TypeScript-koden. "className" är JSX:s namn på HTML:s "class".
+// App är appens yttersta komponent. Den ritar sidhuvudet, som är detsamma på alla sidor,
+// och bestämmer vilken vy som hör till vilken adress.
 function App() {
-  // Inloggningsläget läses från context. App äger det inte längre själv.
-  const { state, logout, retry } = useAuth()
+  const { state } = useAuth()
 
   return (
     <div className="app">
-      {/* Sidhuvudet från prototypen: appens namn och en mindre rad under. */}
+      {/* Sidhuvudet från prototypen: appens namn, och under det vem som är inloggad. */}
       <header className="bar">
         <h1>Serviceloggen</h1>
         <small>
@@ -21,41 +23,22 @@ function App() {
         </small>
       </header>
 
-      {/* Laddningsläge: appen frågar API:t vem den sparade token tillhör.
-          role="status" gör att en skärmläsare säger att något pågår. */}
-      {state.status === 'loading' && (
-        <main className="screen">
-          <p role="status">Laddar…</p>
-        </main>
-      )}
+      {/* Routes jämför adressen i webbläsaren med varje Route och ritar den som stämmer.
+          En Route utan "path" är en vakt: den ritas först och avgör om vyerna inuti får visas. */}
+      <Routes>
+        {/* Bara för den som inte är inloggad. */}
+        <Route element={<GuestOnly />}>
+          <Route path="/login" element={<LoginPage />} />
+        </Route>
 
-      {/* Felläge: API:t gick inte att nå vid start. Användaren kan försöka igen utan att logga in på nytt. */}
-      {state.status === 'error' && (
-        <main className="screen">
-          <div className="error" role="alert">
-            {state.message}
-          </div>
-          <button className="btn" type="button" onClick={retry}>
-            Försök igen
-          </button>
-        </main>
-      )}
+        {/* Kräver inloggning. Nya skyddade vyer läggs till här. */}
+        <Route element={<RequireAuth />}>
+          <Route path="/" element={<HomePage />} />
+        </Route>
 
-      {state.status === 'loggedOut' && <LoginPage />}
-
-      {/* Inloggad: en tillfällig vy som visar att inloggningen fungerade.
-          Den byts mot den riktiga startvyn (öppna problem) när den är byggd. */}
-      {state.status === 'loggedIn' && (
-        <main className="screen">
-          <div className="sec">Inloggad</div>
-          <p>
-            Du är inloggad som {state.user.name} ({roleLabels[state.user.role]}).
-          </p>
-          <button className="btn ghost" type="button" onClick={logout}>
-            Logga ut
-          </button>
-        </main>
-      )}
+        {/* Alla andra adresser skickas till startsidan, som i sin tur skickar utloggade till inloggningen. */}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
     </div>
   )
 }

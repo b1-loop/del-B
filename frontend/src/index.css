@@ -188,3 +188,9 @@ textarea:focus {
   font-weight: 400;
   color: var(--fg);
 }
+
+/* Laddningstexten som visas medan appen väntar på API:t. */
+.loading {
+  margin: 0;
+  color: var(--muted);
+}

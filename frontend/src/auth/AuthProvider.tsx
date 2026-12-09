@@ -55,6 +55,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [attempt])
 
+  // Skydd mot webbläsarens bakåt-cache. När man går bakåt till en sida som laddats tidigare kan webbläsaren
+  // plocka fram en fryst kopia ur minnet i stället för att rita om den. Efter en utloggning hade bakåtknappen
+  // då kunnat visa den förra användarens skärm. Händelsen "pageshow" skickas när en sida visas,
+  // och "persisted" är sant just när den kommer ur den cachen. Saknas token då sätts läget till utloggad.
+  // Den tomma listan sist betyder att effekten bara körs en gång, när appen startar.
+  useEffect(() => {
+    function handlePageShow(event: PageTransitionEvent) {
+      if (event.persisted && !getToken()) {
+        setState({ status: 'loggedOut' })
+      }
+    }
+
+    window.addEventListener('pageshow', handlePageShow)
+
+    // Städfunktionen tar bort lyssnaren när komponenten försvinner.
+    return () => window.removeEventListener('pageshow', handlePageShow)
+  }, [])
+
   // Loggar in: hämtar en token, sparar den och frågar sedan API:t vem vi är.
   // Användaren hämtas från /auth/me även här, så att uppgifterna kommer från samma ställe som vid en omladdning.
   // Går något fel kastas felet vidare till inloggningsvyn, som visar det.

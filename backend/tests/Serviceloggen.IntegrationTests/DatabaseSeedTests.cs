@@ -32,7 +32,12 @@ public class DatabaseSeedTests
         Assert.Equal(1, await db.Routes.CountAsync());
         Assert.Equal(2, await db.Workplaces.CountAsync());
         Assert.Equal(7, await db.Categories.CountAsync());
-        Assert.Equal(8, await db.Users.CountAsync());
+
+        // Användarna kontrolleras på sina anställningsnummer, inte på antalet rader.
+        // Databasen delas med andra testklasser, och några av dem skapar egna konton.
+        var seedNumbers = new[] { "1001", "1002", "1003", "2001", "2002", "2003", "3001", "9001" };
+        Assert.Equal(8, await db.Users.CountAsync(user => seedNumbers.Contains(user.EmployeeNumber)));
+
         Assert.Equal(6, await db.Issues.CountAsync());
 
         // Så: det finns ingen kategori för säkerhet (KF-9).

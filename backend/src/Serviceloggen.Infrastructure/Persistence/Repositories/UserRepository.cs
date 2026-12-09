@@ -23,4 +23,11 @@ public class UserRepository : IUserRepository
     {
         return await _db.Users.SingleOrDefaultAsync(user => user.EmployeeNumber == employeeNumber);
     }
+
+    // EF Core kommer ihåg hur varje hämtad användare såg ut (change tracking). SaveChangesAsync jämför
+    // med nuläget och skickar en UPDATE bara för det som har ändrats. Har inget ändrats skickas ingenting.
+    public async Task SaveChangesAsync()
+    {
+        await _db.SaveChangesAsync();
+    }
 }

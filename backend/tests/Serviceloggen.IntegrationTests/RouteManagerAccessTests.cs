@@ -213,6 +213,69 @@ public class RouteManagerAccessTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
+    // GET /api/workplaces/{id}: personal får översikten för sin egen arbetsplats,
+    // och svaret är detsamma som från GET /api/me/workplace.
+    [Fact]
+    public async Task GetWorkplace_StaffOnOwnShip_ReturnsSameOverviewAsMyWorkplace()
+    {
+        var ida = await _factory.CreateClientForAsync("1001");
+        var shipId = await GetOwnWorkplaceIdAsync("1001");
+
+        var byId = await ida.GetFromJsonAsync<JsonElement>($"/api/workplaces/{shipId}");
+        var mine = await ida.GetFromJsonAsync<JsonElement>("/api/me/workplace");
+
+        Assert.Equal("M/S Nordvåg", byId.GetProperty("name").GetString());
+        Assert.Equal("Ship", byId.GetProperty("type").GetString());
+        Assert.Equal("Göteborg–Kiel", byId.GetProperty("routeName").GetString());
+        Assert.Equal(mine.GetProperty("id").GetInt32(), byId.GetProperty("id").GetInt32());
+        Assert.Equal(mine.GetProperty("ongoingDeparture").ValueKind, byId.GetProperty("ongoingDeparture").ValueKind);
+    }
+
+    // US-5.2, andra kriteriet: Sara får översikten för både fartyget och terminalen på sin rutt.
+    [Fact]
+    public async Task GetWorkplace_RouteManager_ReturnsOverviewForWorkplacesOnOwnRoute()
+    {
+        var sara = await _factory.CreateClientForAsync("3001");
+        var shipId = await GetOwnWorkplaceIdAsync("1001");
+        var terminalId = await GetOwnWorkplaceIdAsync("2001");
+
+        var ship = await sara.GetFromJsonAsync<JsonElement>($"/api/workplaces/{shipId}");
+        var terminal = await sara.GetFromJsonAsync<JsonElement>($"/api/workplaces/{terminalId}");
+
+        Assert.Equal("M/S Nordvåg", ship.GetProperty("name").GetString());
+        Assert.Equal("Terminal Göteborg", terminal.GetProperty("name").GetString());
+        Assert.Equal(JsonValueKind.Null, terminal.GetProperty("ongoingDeparture").ValueKind);
+    }
+
+    // US-5.2 och MB-3: översikten nekas på samma sätt som problemen, och namnet på arbetsplatsen läcker inte.
+    // Raderna är: vem som frågar, vems arbetsplats det gäller, och ett namn som inte får finnas i svaret.
+    [Theory]
+    [InlineData("1001", "2001", "Terminal Göteborg")] // Ida på fartyget frågar efter terminalen.
+    [InlineData("2001", "1001", "Nordvåg")] // Omar i terminalen frågar efter fartyget.
+    [InlineData("9001", "1001", "Nordvåg")] // Admin ser ingen arbetsplats.
+    [InlineData(OtherManagerNumber, "1001", "Nordvåg")] // Ruttansvarig för en annan rutt.
+    [InlineData("3001", OtherStaffNumber, "Testvik")] // Sara frågar efter fartyget på den andra rutten.
+    public async Task GetWorkplace_NotAllowed_Returns403WithoutTheName(string asker, string ownerOfWorkplace, string forbiddenName)
+    {
+        var client = await _factory.CreateClientForAsync(asker);
+        var workplaceId = await GetOwnWorkplaceIdAsync(ownerOfWorkplace);
+
+        var response = await client.GetAsync($"/api/workplaces/{workplaceId}");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.DoesNotContain(forbiddenName, await response.Content.ReadAsStringAsync());
+    }
+
+    // En arbetsplats som inte finns ger 403 och inte 404, och utan token blir det 401.
+    [Fact]
+    public async Task GetWorkplace_UnknownIdOrNoToken_Returns403And401()
+    {
+        var sara = await _factory.CreateClientForAsync("3001");
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await sara.GetAsync("/api/workplaces/999999")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _factory.CreateClient().GetAsync($"/api/workplaces/{_otherShipId}")).StatusCode);
+    }
+
     // Själva databasfrågan bakom regeln, provad direkt mot repositoryt.
     [Fact]
     public async Task IsOnRouteManagedBy_AnswersPerRouteAndUser()

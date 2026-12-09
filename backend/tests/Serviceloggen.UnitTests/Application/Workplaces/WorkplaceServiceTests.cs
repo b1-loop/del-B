@@ -20,7 +20,7 @@ public class WorkplaceServiceTests
     public WorkplaceServiceTests()
     {
         _workplaces.Add(new WorkplaceOverview(ShipId, "M/S Nordvåg", WorkplaceType.Ship, "Göteborg–Kiel", OngoingDeparture: null));
-        _service = new WorkplaceService(_workplaces);
+        _service = new WorkplaceService(_workplaces, new WorkplaceAccess(_workplaces));
     }
 
     // US-5.1, första kriteriet: personal och skiftledare får sin egen arbetsplats, den som står i token.
@@ -71,6 +71,63 @@ public class WorkplaceServiceTests
         var user = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: 404);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => _service.GetMyWorkplaceAsync(user, Now));
+    }
+
+    // US-5.2: personal och skiftledare får översikten för sin egen arbetsplats när de frågar med dess id.
+    [Theory]
+    [InlineData(UserRole.Staff)]
+    [InlineData(UserRole.ShiftLeader)]
+    public async Task GetWorkplace_OwnWorkplace_ReturnsOverview(UserRole role)
+    {
+        var user = new CurrentUser(Id: 7, role, WorkplaceId: ShipId);
+
+        var overview = await _service.GetWorkplaceAsync(user, ShipId, Now);
+
+        Assert.Equal("M/S Nordvåg", overview.Name);
+        Assert.Equal((ShipId, Now), Assert.Single(_workplaces.Requests));
+    }
+
+    // US-5.2 och MB-3: en annan arbetsplats nekas, och översikten hämtas aldrig.
+    // Id 404 finns inte alls i faken, och ger samma nej som en arbetsplats som finns.
+    [Theory]
+    [InlineData(2)]
+    [InlineData(404)]
+    public async Task GetWorkplace_OtherWorkplace_ThrowsAndNeverFetchesOverview(int otherWorkplaceId)
+    {
+        _workplaces.Add(new WorkplaceOverview(2, "Terminal Göteborg", WorkplaceType.Terminal, "Göteborg–Kiel", OngoingDeparture: null));
+        var user = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetWorkplaceAsync(user, otherWorkplaceId, Now));
+
+        Assert.Empty(_workplaces.Requests);
+    }
+
+    // US-5.2, andra kriteriet: ruttansvarig får översikten för en arbetsplats på sin rutt, men inte på någon annans.
+    [Fact]
+    public async Task GetWorkplace_RouteManager_OnlyForWorkplacesOnOwnRoutes()
+    {
+        // Givet: Sara (30) ansvarar för fartygets rutt. En annan ruttansvarig (31) gör det inte.
+        _workplaces.ManagedPairs.Add((ShipId, 30));
+        var sara = new CurrentUser(Id: 30, UserRole.RouteManager, WorkplaceId: null);
+        var other = new CurrentUser(Id: 31, UserRole.RouteManager, WorkplaceId: null);
+
+        var overview = await _service.GetWorkplaceAsync(sara, ShipId, Now);
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetWorkplaceAsync(other, ShipId, Now));
+
+        // Så: Sara fick fartyget, och bara hennes fråga gick vidare till översikten.
+        Assert.Equal("M/S Nordvåg", overview.Name);
+        Assert.Single(_workplaces.Requests);
+    }
+
+    // Behörighetsmatrisen: admin ser ingen arbetsplats.
+    [Fact]
+    public async Task GetWorkplace_Admin_Throws()
+    {
+        var admin = new CurrentUser(Id: 9, UserRole.Admin, WorkplaceId: null);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetWorkplaceAsync(admin, ShipId, Now));
+
+        Assert.Empty(_workplaces.Requests);
     }
 
     // US-5.2, andra kriteriet: ruttansvarig får arbetsplatserna på sina egna rutter, uppslagna på sitt eget id.
@@ -135,10 +192,12 @@ public class WorkplaceServiceTests
             return Task.FromResult(_overviews.GetValueOrDefault(workplaceId));
         }
 
-        // WorkplaceService använder inte den här metoden. Anropas den ändå är det ett fel i testet.
+        // Paren (arbetsplats, användare) där användaren ansvarar för arbetsplatsens rutt.
+        public HashSet<(int WorkplaceId, int UserId)> ManagedPairs { get; } = new();
+
         public Task<bool> IsOnRouteManagedByAsync(int workplaceId, int userId)
         {
-            throw new NotSupportedException("Används inte av WorkplaceService.");
+            return Task.FromResult(ManagedPairs.Contains((workplaceId, userId)));
         }
 
         // Arbetsplatserna per ruttansvarig, och en lista över vilka användare någon har frågat efter.

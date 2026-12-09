@@ -9,10 +9,28 @@ namespace Serviceloggen.Application.Workplaces;
 public class WorkplaceService
 {
     private readonly IWorkplaceRepository _workplaces;
+    private readonly WorkplaceAccess _access;
 
-    public WorkplaceService(IWorkplaceRepository workplaces)
+    public WorkplaceService(IWorkplaceRepository workplaces, WorkplaceAccess access)
     {
         _workplaces = workplaces;
+        _access = access;
+    }
+
+    // Hämtar översikten för en arbetsplats som användaren får se: namn, typ, rutt och pågående avgång.
+    // Personal och skiftledare får sin egen, ruttansvarig alla på sina rutter (US-5.2).
+    // Kastar ForbiddenException för alla andra arbetsplatser, även sådana som inte finns (MB-3).
+    public async Task<WorkplaceOverview> GetWorkplaceAsync(CurrentUser user, int workplaceId, DateTime utcNow)
+    {
+        // Samma kontroll som för arbetsplatsens problem, och den kommer först.
+        await _access.EnsureCanViewAsync(user, workplaceId);
+
+        var overview = await _workplaces.GetOverviewAsync(workplaceId, utcNow);
+
+        // Kontrollen ovanför gick igenom, så arbetsplatsen ska finnas. Gör den inte det är det ett fel i datan,
+        // t.ex. en token som pekar på en arbetsplats som har försvunnit. Det blir 500 och en rad i loggen.
+        return overview
+            ?? throw new InvalidOperationException($"Arbetsplatsen {workplaceId} gick inte att läsa för användaren {user.Id}.");
     }
 
     // Hämtar den inloggade användarens egen arbetsplats och dess pågående avgång (US-5.1, US-1.4).

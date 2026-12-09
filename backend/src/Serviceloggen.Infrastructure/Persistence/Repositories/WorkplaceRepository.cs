@@ -1,0 +1,50 @@
+using Microsoft.EntityFrameworkCore;
+using Serviceloggen.Application.Abstractions;
+using Serviceloggen.Application.Workplaces;
+
+namespace Serviceloggen.Infrastructure.Persistence.Repositories;
+
+// Hämtar uppgifter om arbetsplatser ur databasen med EF Core. Uppfyller kontraktet IWorkplaceRepository från Application.
+public class WorkplaceRepository : IWorkplaceRepository
+{
+    private readonly AppDbContext _db;
+
+    public WorkplaceRepository(AppDbContext db)
+    {
+        _db = db;
+    }
+
+    // Hämtar översikten för en arbetsplats i två frågor: först arbetsplatsen med ruttens namn,
+    // sedan avgången som pågår vid tidpunkten. Två korta frågor är lättare att läsa än en lång.
+    public async Task<WorkplaceOverview?> GetOverviewAsync(int workplaceId, DateTime utcNow)
+    {
+        // Fråga 1: arbetsplatsen, med ruttens namn uppslaget via RouteId.
+        // "select new { ... }" skapar en tillfällig typ utan namn med just de här fyra värdena.
+        var workplace = await (
+            from w in _db.Workplaces
+            join route in _db.Routes on w.RouteId equals route.Id
+            where w.Id == workplaceId
+            select new { w.Id, w.Name, w.Type, RouteName = route.Name })
+            .SingleOrDefaultAsync();
+
+        if (workplace is null)
+        {
+            return null;
+        }
+
+        // Fråga 2: avgången som pågår just nu, alltså från avgångstid fram till men inte med ankomsttid.
+        // Det är samma regel som Departure.IsOngoingAt. Den skrivs ut här eftersom databasen inte kan köra
+        // en C#-metod: EF Core behöver villkoret i en form som går att översätta till SQL.
+        // För en terminal finns aldrig någon träff, eftersom ShipId alltid pekar på ett fartyg.
+        // FirstOrDefaultAsync lämnar null när ingen avgång pågår, t.ex. när fartyget ligger i hamn.
+        var ongoingDeparture = await _db.Departures
+            .Where(departure => departure.ShipId == workplaceId
+                && departure.DepartsAt <= utcNow
+                && utcNow < departure.ArrivesAt)
+            .OrderBy(departure => departure.DepartsAt)
+            .Select(departure => new OngoingDeparture(departure.Id, departure.DepartsAt, departure.ArrivesAt))
+            .FirstOrDefaultAsync();
+
+        return new WorkplaceOverview(workplace.Id, workplace.Name, workplace.Type, workplace.RouteName, ongoingDeparture);
+    }
+}

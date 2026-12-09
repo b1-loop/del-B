@@ -258,6 +258,33 @@ public class IssueTests
         Assert.Equal(2, issue.Events.Count);
     }
 
+    // KF-6: ett nytt problem är inte återkommande. Det blir det först när det markeras.
+    [Fact]
+    public void Constructor_NewIssue_IsNotRecurring()
+    {
+        // När: ett problem loggas.
+        var issue = CreateOpenIssue();
+
+        // Så: det är inte markerat som återkommande.
+        Assert.False(issue.IsRecurring);
+    }
+
+    // KF-6: markeringen sätts, och den ändrar varken statusen eller historiken.
+    [Fact]
+    public void MarkAsRecurring_OpenIssue_SetsFlagAndChangesNothingElse()
+    {
+        // Givet: ett nytt problem med en händelse, Skapad.
+        var issue = CreateOpenIssue();
+
+        // När: problemet markeras som återkommande.
+        issue.MarkAsRecurring();
+
+        // Så: markeringen är satt, och problemet är fortfarande öppet med samma historik.
+        Assert.True(issue.IsRecurring);
+        Assert.Equal(IssueStatus.Open, issue.Status);
+        Assert.Single(issue.Events);
+    }
+
     // En plats som är längre än gränsen ska nekas, så att ingen kan fylla databasen med orimligt långa texter.
     [Fact]
     public void Constructor_TooLongLocation_ThrowsDomainException()

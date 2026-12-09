@@ -189,6 +189,65 @@ textarea:focus {
   color: var(--fg);
 }
 
+/* Rubriken överst i en vy: arbetsplatsens namn med en mindre rad under. */
+.workplace h2 {
+  font-size: 1.25rem;
+}
+
+.workplace small {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+/* Listan med kort. En <ul> har punkter och indrag från början. De tas bort här. */
+.issue-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+/* Ett kort för ett problem. Den breda röda kanten till vänster betyder status Öppen,
+   samma färg som i prototypen. Raderna i kortet läggs under varandra. */
+.card {
+  display: grid;
+  gap: 2px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 6px solid var(--red);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.card b {
+  font-weight: 600;
+}
+
+.card small {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+/* En rund märkning, t.ex. "Återkommande". currentColor betyder "samma färg som texten". */
+.pill {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 99px;
+  border: 1px solid currentColor;
+  color: var(--amber);
+}
+
+/* Dämpad text för tomma listor och korta förklaringar. */
+.empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
 /* Laddningstexten som visas medan appen väntar på API:t. */
 .loading {
   margin: 0;

@@ -1,0 +1,59 @@
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Mvc;
+using Serviceloggen.Application.Exceptions;
+using Serviceloggen.Domain.Exceptions;
+
+namespace Serviceloggen.Api.ErrorHandling;
+
+// Den centrala felhanteringen. Alla fel (undantag) som kastas medan ett anrop behandlas hamnar här,
+// och görs om till ett svar i formatet ProblemDetails med rätt statuskod.
+// Controllers behöver därför ingen egen try/catch, och alla felsvar ser likadana ut.
+// IExceptionHandler är ASP.NET Cores kontrakt för sådana klasser. Den kopplas in i Program.cs.
+public class ApiExceptionHandler : IExceptionHandler
+{
+    private readonly IProblemDetailsService _problemDetails;
+    private readonly ILogger<ApiExceptionHandler> _logger;
+
+    // IProblemDetailsService skriver svaret som JSON. ILogger skriver till serverns logg.
+    // Båda finns inbyggda i ASP.NET Core och kommer in genom dependency injection.
+    public ApiExceptionHandler(IProblemDetailsService problemDetails, ILogger<ApiExceptionHandler> logger)
+    {
+        _problemDetails = problemDetails;
+        _logger = logger;
+    }
+
+    // Anropas av ASP.NET Core när ett undantag har kastats. Svaret "true" betyder "jag har tagit hand om det".
+    public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
+    {
+        // Väljer statuskod, rubrik och text efter vilken sorts fel det är.
+        // De två första är fel som vi själva har kastat med en text som är skriven för användaren.
+        var (status, title, detail) = exception switch
+        {
+            // Användaren är inloggad men får inte göra det här (US-5.2, MB-1, MB-3).
+            ForbiddenException => (StatusCodes.Status403Forbidden, "Åtkomst nekad", exception.Message),
+
+            // En verksamhetsregel bröts, t.ex. att stänga ett problem utan kommentar.
+            DomainException => (StatusCodes.Status400BadRequest, "Det går inte att göra så", exception.Message),
+
+            // Allt annat är ett programfel. Användaren får en allmän text och aldrig felets egen,
+            // eftersom den kan innehålla tabellnamn, sökvägar eller annat som hjälper en angripare.
+            _ => (StatusCodes.Status500InternalServerError, "Något gick fel", "Ett oväntat fel inträffade. Försök igen om en stund.")
+        };
+
+        // Oväntade fel skrivs i serverns logg med alla detaljer, så att de går att felsöka.
+        // De två väntade felen loggas inte som fel: att någon nekas är att systemet fungerar.
+        if (status == StatusCodes.Status500InternalServerError)
+        {
+            _logger.LogError(exception, "Oväntat fel i {Method} {Path}", httpContext.Request.Method, httpContext.Request.Path);
+        }
+
+        httpContext.Response.StatusCode = status;
+
+        // Skriver svaret som ProblemDetails (application/problem+json).
+        return await _problemDetails.TryWriteAsync(new ProblemDetailsContext
+        {
+            HttpContext = httpContext,
+            ProblemDetails = new ProblemDetails { Status = status, Title = title, Detail = detail }
+        });
+    }
+}

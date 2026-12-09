@@ -1,8 +1,12 @@
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
+using Serviceloggen.Api.ErrorHandling;
 using Serviceloggen.Application.Abstractions;
 using Serviceloggen.Application.Auth;
+using Serviceloggen.Application.Issues;
+using Serviceloggen.Application.Workplaces;
 using Serviceloggen.Infrastructure;
 using Serviceloggen.Infrastructure.Persistence;
 using Serviceloggen.Infrastructure.Security;
@@ -16,7 +20,12 @@ using Serviceloggen.Infrastructure.Security;
 var builder = WebApplication.CreateBuilder(args);
 
 // Talar om att vi använder controllers, alltså klasser där varje metod svarar på en endpoint.
-builder.Services.AddControllers();
+// AddJsonOptions ställer in hur svaren görs om till JSON. JsonStringEnumConverter gör att enum-värden
+// skickas som text ("Ship") i stället för som siffra (0). Text går att läsa i appen,
+// och svaren ändras inte om någon byter ordning på värdena i en enum.
+builder.Services
+    .AddControllers()
+    .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
 // Hämtar anslutningssträngen till databasen från inställningarna (user secrets lokalt, miljövariabler i drift).
 // Den innehåller lösenordet och får därför aldrig stå i koden eller i appsettings.json.
@@ -40,6 +49,8 @@ builder.Services.AddInfrastructure(connectionString, jwtSettings);
 // Registrerar användningsfallen från Application. Scoped, alltså en per HTTP-anrop,
 // eftersom LoginService använder IUserRepository som också är scoped.
 builder.Services.AddScoped<LoginService>();
+builder.Services.AddScoped<IssueService>();
+builder.Services.AddScoped<WorkplaceService>();
 
 // Autentisering: talar om hur API:t tar reda på vem som anropar. "JwtBearer" betyder att token
 // skickas i rubriken "Authorization: Bearer <token>" i varje anrop.
@@ -87,6 +98,11 @@ builder.Services.AddAuthorization(options =>
         .Build();
 });
 
+// Central felhantering. AddProblemDetails slår på formatet ProblemDetails för felsvar,
+// och AddExceptionHandler talar om vilken klass som ska ta hand om undantag.
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<ApiExceptionHandler>();
+
 // Bygger den färdiga appen. Efter den här raden går det inte att registrera fler tjänster.
 var app = builder.Build();
 
@@ -105,6 +121,10 @@ if (app.Configuration.GetValue<bool>("Database:InitializeOnStartup"))
 }
 
 // Härifrån beskrivs kedjan som varje anrop passerar, uppifrån och ner (middleware).
+
+// Felhanteringen ligger först, eftersom den bara kan fånga fel från det som kommer efter den i kedjan.
+// Kastas ett undantag längre ner lämnas det till ApiExceptionHandler.
+app.UseExceptionHandler();
 
 // Skickar anrop som kommer via http vidare till https, så att trafiken är krypterad.
 app.UseHttpsRedirection();

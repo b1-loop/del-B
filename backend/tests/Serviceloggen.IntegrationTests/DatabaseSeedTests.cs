@@ -38,7 +38,13 @@ public class DatabaseSeedTests
         var seedNumbers = new[] { "1001", "1002", "1003", "2001", "2002", "2003", "3001", "9001" };
         Assert.Equal(8, await db.Users.CountAsync(user => seedNumbers.Contains(user.EmployeeNumber)));
 
-        Assert.Equal(6, await db.Issues.CountAsync());
+        Assert.Equal(7, await db.Issues.CountAsync());
+
+        // Så: exakt ett exempelproblem är återkommande, det öppna i hytt 7312 (KF-6).
+        // Markeringen har alltså klarat vägen till databasen och tillbaka.
+        var recurring = await db.Issues.SingleAsync(issue => issue.IsRecurring);
+        Assert.Equal("Hytt 7312", recurring.Location);
+        Assert.Equal(IssueStatus.Open, recurring.Status);
 
         // Så: det finns ingen kategori för säkerhet (KF-9).
         Assert.False(await db.Categories.AnyAsync(category => category.Name == "Säkerhet"));

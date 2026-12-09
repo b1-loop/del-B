@@ -184,15 +184,25 @@ public class DatabaseSeeder
         var anton = userIds["1002"];
         var omar = userIds["2001"];
 
-        // Fartyget: ett öppet problem med en kommentar i historiken (US-1.5).
+        // Fartyget: ett stängt problem i hytt 7312. Det är skälet till att nästa problem i samma hytt är återkommande.
         // Varje problem på fartyget kopplas till avgången som gällde när det loggades (US-1.7).
-        var lockLoggedAt = utcNow.AddHours(-26);
+        var earlierLockLoggedAt = utcNow.AddHours(-33);
+        var earlierLock = new Issue(ship.Id, await FindDepartureIdAsync(ship.Id, earlierLockLoggedAt), categoryIds["Hytt"], ida,
+            "Hytt 7312", "Låset på hyttdörren kärvar.", earlierLockLoggedAt);
+        earlierLock.Close(anton, IssueStatus.Resolved, "Låset smordes och fungerade vid kontroll.", utcNow.AddHours(-31));
+
+        // Fartyget: samma hytt och kategori igen, alltså ett återkommande problem (KF-6).
+        // Det är nyare än butiksproblemet nedanför men ska ändå visas först i listan (US-1.4).
+        // Det har också en kommentar i historiken (US-1.5).
+        var lockLoggedAt = utcNow.AddHours(-5);
         var brokenLock = new Issue(ship.Id, await FindDepartureIdAsync(ship.Id, lockLoggedAt), categoryIds["Hytt"], ida,
             "Hytt 7312", "Låset på hyttdörren går inte att låsa inifrån.", lockLoggedAt);
-        brokenLock.AddComment(anton, "Tekniker kallad. Gästen har fått byta hytt.", utcNow.AddHours(-25));
+        brokenLock.MarkAsRecurring();
+        brokenLock.AddComment(anton, "Tekniker kallad. Gästen har fått byta hytt.", utcNow.AddHours(-4));
 
-        // Fartyget: två öppna problem utan kommentarer.
-        var cardLoggedAt = utcNow.AddHours(-5);
+        // Fartyget: två öppna problem utan kommentarer. Butiksproblemet är det äldsta öppna
+        // och loggades på en tidigare avgång, så det "följer med" (US-1.4, andra kriteriet).
+        var cardLoggedAt = utcNow.AddHours(-26);
         var cardTerminal = new Issue(ship.Id, await FindDepartureIdAsync(ship.Id, cardLoggedAt), categoryIds["Butik"], ida,
             "Butik däck 7", "Kortterminalen i kassa 2 startar om mitt i köp.", cardLoggedAt);
 
@@ -215,7 +225,7 @@ public class DatabaseSeeder
             "Vänthall plan 1", "Handtorken fungerar inte.", utcNow.AddHours(-20));
 
         // Historiken (händelserna) sparas automatiskt tillsammans med varje problem.
-        _db.Issues.AddRange(brokenLock, cardTerminal, coffeeMachine, loungeWifi, wrongSign, handDryer);
+        _db.Issues.AddRange(earlierLock, brokenLock, cardTerminal, coffeeMachine, loungeWifi, wrongSign, handDryer);
         await _db.SaveChangesAsync();
     }
 

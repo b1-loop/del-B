@@ -1,4 +1,4 @@
-# CI för Serviceloggen: bygger backend och kör alla tester.
+# CI för Serviceloggen: bygger och testar backend, och lintar och bygger frontend.
 # Syftet är att ingen ändring ska komma in i main utan att ha byggts och testats.
 
 # Namnet som visas på fliken Actions och på varje PR.
@@ -45,3 +45,41 @@ jobs:
       # --no-build: allt är redan byggt i steget ovan.
       - name: Kör testerna
         run: dotnet test backend/Serviceloggen.sln --no-build --configuration Release
+
+  frontend:
+    # Namnet som visas i listan över kontroller på PR:en.
+    name: Linta och bygg frontend
+    runs-on: ubuntu-latest
+
+    # Alla "run"-steg i jobbet körs i mappen frontend, där package.json ligger.
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Hämta koden
+        uses: actions/checkout@v7
+
+      # Installerar Node 24, samma huvudversion som används lokalt.
+      # "cache: npm" sparar nedladdade paket mellan körningarna, så att nästa körning går fortare.
+      # Sökvägen talar om var låsfilen ligger, eftersom den inte ligger i repots rot.
+      - name: Installera Node 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # "npm ci" installerar exakt de versioner som står i package-lock.json
+      # och misslyckas om låsfilen inte stämmer med package.json.
+      - name: Hämta paket
+        run: npm ci
+
+      # Lintern läser koden och letar efter vanliga misstag.
+      - name: Linta
+        run: npm run lint
+
+      # Bygget kör först TypeScripts typkontroll och paketerar sedan appen.
+      # Ett typfel gör att steget, och därmed jobbet, blir rött.
+      - name: Bygg
+        run: npm run build

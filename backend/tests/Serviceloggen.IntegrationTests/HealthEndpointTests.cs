@@ -1,30 +1,22 @@
 using System.Net;
-using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace Serviceloggen.IntegrationTests;
 
 // Testar GET /api/health genom hela API:t.
 // Testet finns för att bevisa att appen startar och att kedjan från HTTP-anrop
-// till controller fungerar. Samma uppställning används sedan för alla integrationstester.
+// till controller fungerar.
 
-// IClassFixture säger åt xUnit att skapa en WebApplicationFactory en gång
-// och dela den mellan alla tester i klassen, så att API:t inte startas om för varje test.
-public class HealthEndpointTests : IClassFixture<WebApplicationFactory<Program>>
+// Klassen hör till samlingen "Api" och delar därför API och databas med de andra testklasserna. Se ApiCollection.
+[Collection(ApiCollection.Name)]
+public class HealthEndpointTests
 {
     // Klienten som skickar anrop till API:t i minnet. Den öppnar ingen riktig port.
     private readonly HttpClient _client;
 
     // xUnit skickar in fabriken i konstruktorn. Vi ber den om en klient som är kopplad till vårt API.
-    public HealthEndpointTests(WebApplicationFactory<Program> factory)
+    public HealthEndpointTests(ApiFactory factory)
     {
-        // API:t vägrar starta utan anslutningssträng. Hälsokontrollen rör aldrig databasen,
-        // så testet ger ett påhittat värde och stänger av migrering och seed vid start.
-        // UseSetting sätter en inställning bara för den här testkörningen.
-        _client = factory
-            .WithWebHostBuilder(builder => builder
-                .UseSetting("ConnectionStrings:Default", "Host=anvands-inte")
-                .UseSetting("Database:InitializeOnStartup", "false"))
-            .CreateClient();
+        _client = factory.CreateClient();
     }
 
     // Namnet följer mönstret Metod_Situation_FörväntatResultat, så att en testrapport går att läsa.

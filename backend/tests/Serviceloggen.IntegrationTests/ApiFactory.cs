@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Testcontainers.PostgreSql;
@@ -35,6 +36,10 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         // API:t migrerar och seedar vid start, precis som i drift. Seeden behöver ett testlösenord.
         builder.UseSetting("Database:InitializeOnStartup", "true");
         builder.UseSetting("Seed:TestPassword", TestPassword);
+
+        // En ny, slumpad JWT-nyckel för varje testkörning. Ingen nyckel behöver då stå i koden,
+        // och en token från testerna fungerar aldrig mot något annat API.
+        builder.UseSetting("Jwt:Key", Convert.ToBase64String(RandomNumberGenerator.GetBytes(48)));
     }
 
     // Körs av xUnit efter sista testet. Stänger först API:t och tar sedan bort containern.

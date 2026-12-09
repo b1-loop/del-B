@@ -1,5 +1,6 @@
 using Serviceloggen.Infrastructure;
 using Serviceloggen.Infrastructure.Persistence;
+using Serviceloggen.Infrastructure.Security;
 
 // Program.cs är startpunkten för API:t. Filen gör två saker i tur och ordning:
 // 1. Registrerar de tjänster som appen behöver (allt före builder.Build()).
@@ -20,8 +21,16 @@ var connectionString = builder.Configuration.GetConnectionString("Default")
     ?? throw new InvalidOperationException(
         "Anslutningssträngen 'ConnectionStrings:Default' saknas. Sätt den med user secrets lokalt eller som miljövariabel i drift.");
 
+// Läser avsnittet "Jwt" ur inställningarna och fyller ett JwtSettings-objekt med värdena.
+// Get<JwtSettings>() matchar namnen: "Jwt:Issuer" hamnar i egenskapen Issuer och så vidare.
+// Nyckeln (Jwt:Key) kommer från user secrets eller en miljövariabel, resten från appsettings.json.
+var jwtSettings = builder.Configuration.GetSection("Jwt").Get<JwtSettings>() ?? new JwtSettings();
+
+// Vägrar starta om nyckeln saknas eller är för kort, av samma skäl som med anslutningssträngen.
+jwtSettings.EnsureValid();
+
 // Registrerar databasen och övriga tjänster från Infrastructure för dependency injection.
-builder.Services.AddInfrastructure(connectionString);
+builder.Services.AddInfrastructure(connectionString, jwtSettings);
 
 // Bygger den färdiga appen. Efter den här raden går det inte att registrera fler tjänster.
 var app = builder.Build();

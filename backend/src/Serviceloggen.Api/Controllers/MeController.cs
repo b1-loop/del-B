@@ -29,4 +29,17 @@ public class MeController : ControllerBase
 
         return Ok(overview);
     }
+
+    // GET /api/me/workplaces
+    // Svarar 200 med arbetsplatserna på de rutter jag ansvarar för, med antalet öppna problem på var och en (US-5.2).
+    // Det är ruttansvarigs motsvarighet till endpointen ovanför: hon har ingen egen arbetsplats utan flera att välja bland.
+    // Svarar 403 för alla andra roller och 401 utan giltig token.
+    [HttpGet("workplaces")]
+    public async Task<IActionResult> GetManagedWorkplaces()
+    {
+        var workplaces = await _workplaceService.GetManagedWorkplacesAsync(User.ToCurrentUser());
+
+        // En ruttansvarig utan rutter får en tom lista, inte ett fel.
+        return Ok(workplaces);
+    }
 }

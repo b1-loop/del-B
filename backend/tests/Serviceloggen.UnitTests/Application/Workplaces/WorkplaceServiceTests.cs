@@ -73,6 +73,47 @@ public class WorkplaceServiceTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => _service.GetMyWorkplaceAsync(user, Now));
     }
 
+    // US-5.2, andra kriteriet: ruttansvarig får arbetsplatserna på sina egna rutter, uppslagna på sitt eget id.
+    [Fact]
+    public async Task GetManagedWorkplaces_RouteManager_ReturnsWorkplacesForOwnUserId()
+    {
+        // Givet: Sara (användare 30) ansvarar för en rutt med ett fartyg. En annan ruttansvarig (31) har ett annat.
+        _workplaces.AddManaged(30, new WorkplaceSummary(ShipId, "M/S Nordvåg", WorkplaceType.Ship, "Göteborg–Kiel", OpenIssueCount: 3));
+        _workplaces.AddManaged(31, new WorkplaceSummary(9, "M/S Testvik", WorkplaceType.Ship, "Testrutt Norra", OpenIssueCount: 1));
+        var sara = new CurrentUser(Id: 30, UserRole.RouteManager, WorkplaceId: null);
+
+        var list = await _service.GetManagedWorkplacesAsync(sara);
+
+        // Så: hon får sitt fartyg och inte det andra, och frågan gällde hennes eget id.
+        Assert.Equal("M/S Nordvåg", Assert.Single(list).Name);
+        Assert.Equal(30, Assert.Single(_workplaces.ManagedRequests));
+    }
+
+    // En ruttansvarig som inte är kopplad till någon rutt får en tom lista, inget fel.
+    [Fact]
+    public async Task GetManagedWorkplaces_RouteManagerWithoutRoutes_ReturnsEmptyList()
+    {
+        var newManager = new CurrentUser(Id: 32, UserRole.RouteManager, WorkplaceId: null);
+
+        Assert.Empty(await _service.GetManagedWorkplacesAsync(newManager));
+    }
+
+    // Behörighetsmatrisen: bara ruttansvarig har rutter. Övriga roller nekas, och databasen tillfrågas aldrig.
+    [Theory]
+    [InlineData(UserRole.Staff)]
+    [InlineData(UserRole.ShiftLeader)]
+    [InlineData(UserRole.Admin)]
+    public async Task GetManagedWorkplaces_OtherRole_Throws(UserRole role)
+    {
+        // Användaren har samma id som en ruttansvarig med rutter i faken, för att visa att det är rollen som avgör.
+        _workplaces.AddManaged(7, new WorkplaceSummary(ShipId, "M/S Nordvåg", WorkplaceType.Ship, "Göteborg–Kiel", OpenIssueCount: 3));
+        var user = new CurrentUser(Id: 7, role, WorkplaceId: role == UserRole.Admin ? null : ShipId);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetManagedWorkplacesAsync(user));
+
+        Assert.Empty(_workplaces.ManagedRequests);
+    }
+
     // Låtsasversion av IWorkplaceRepository. Den håller översikterna i minnet
     // och skriver upp varje fråga, med arbetsplats och tid.
     private class FakeWorkplaceRepository : IWorkplaceRepository
@@ -94,10 +135,36 @@ public class WorkplaceServiceTests
             return Task.FromResult(_overviews.GetValueOrDefault(workplaceId));
         }
 
-        // WorkplaceService.GetMyWorkplaceAsync använder inte den här metoden. Anropas den ändå är det ett fel i testet.
+        // WorkplaceService använder inte den här metoden. Anropas den ändå är det ett fel i testet.
         public Task<bool> IsOnRouteManagedByAsync(int workplaceId, int userId)
         {
-            throw new NotSupportedException("Används inte av GetMyWorkplaceAsync.");
+            throw new NotSupportedException("Används inte av WorkplaceService.");
+        }
+
+        // Arbetsplatserna per ruttansvarig, och en lista över vilka användare någon har frågat efter.
+        private readonly Dictionary<int, List<WorkplaceSummary>> _managed = new();
+
+        public List<int> ManagedRequests { get; } = new();
+
+        public void AddManaged(int userId, WorkplaceSummary summary)
+        {
+            if (!_managed.ContainsKey(userId))
+            {
+                _managed[userId] = new List<WorkplaceSummary>();
+            }
+
+            _managed[userId].Add(summary);
+        }
+
+        public Task<IReadOnlyList<WorkplaceSummary>> GetManagedByAsync(int userId)
+        {
+            ManagedRequests.Add(userId);
+
+            IReadOnlyList<WorkplaceSummary> result = _managed.TryGetValue(userId, out var items)
+                ? items
+                : new List<WorkplaceSummary>();
+
+            return Task.FromResult(result);
         }
     }
 }

@@ -39,4 +39,19 @@ public class WorkplaceService
         return overview
             ?? throw new InvalidOperationException($"Arbetsplatsen {user.WorkplaceId} som användaren {user.Id} hör till finns inte.");
     }
+
+    // Hämtar arbetsplatserna på den inloggade ruttansvarigas rutter (US-5.2, andra kriteriet).
+    // Även här finns ingen parameter för vems rutter det gäller. De slås upp på användarens eget id,
+    // så det går inte att fråga efter någon annans.
+    public async Task<IReadOnlyList<WorkplaceSummary>> GetManagedWorkplacesAsync(CurrentUser user)
+    {
+        // Bara ruttansvarig har rutter (behörighetsmatrisen). Personal och skiftledare har en arbetsplats
+        // och använder GetMyWorkplaceAsync i stället. Admin ser inga problem alls.
+        if (user.Role != UserRole.RouteManager)
+        {
+            throw new ForbiddenException("Bara ruttansvariga har rutter att visa.");
+        }
+
+        return await _workplaces.GetManagedByAsync(user.Id);
+    }
 }

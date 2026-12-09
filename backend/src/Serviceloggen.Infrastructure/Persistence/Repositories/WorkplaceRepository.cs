@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Serviceloggen.Application.Abstractions;
 using Serviceloggen.Application.Workplaces;
+using Serviceloggen.Domain.Enums;
 
 namespace Serviceloggen.Infrastructure.Persistence.Repositories;
 
@@ -61,5 +62,28 @@ public class WorkplaceRepository : IWorkplaceRepository
 
         // AnyAsync frågar bara "finns det någon rad?". Databasen kan sluta leta vid första träffen.
         return await matches.AnyAsync();
+    }
+
+    // Hämtar arbetsplatserna på de rutter som användaren ansvarar för (US-5.2).
+    // Samma koppling som i metoden ovanför, men här lämnas arbetsplatserna tillbaka i stället för ett ja eller nej.
+    public async Task<IReadOnlyList<WorkplaceSummary>> GetManagedByAsync(int userId)
+    {
+        var query =
+            from workplace in _db.Workplaces
+            join route in _db.Routes on workplace.RouteId equals route.Id
+            join routeManager in _db.RouteManagers on route.Id equals routeManager.RouteId
+            where routeManager.UserId == userId
+            // Typen sparas som text i databasen, och "Ship" kommer före "Terminal" i bokstavsordning.
+            orderby route.Name, workplace.Type, workplace.Name
+            select new WorkplaceSummary(
+                workplace.Id,
+                workplace.Name,
+                workplace.Type,
+                route.Name,
+                // En fråga inuti frågan: räkna de öppna problemen på just den här arbetsplatsen.
+                // Databasen gör det för varje rad i samma SQL-fråga, så det blir inget extra anrop per arbetsplats.
+                _db.Issues.Count(issue => issue.WorkplaceId == workplace.Id && issue.Status == IssueStatus.Open));
+
+        return await query.ToListAsync();
     }
 }

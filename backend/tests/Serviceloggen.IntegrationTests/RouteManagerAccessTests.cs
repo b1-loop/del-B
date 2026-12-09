@@ -138,6 +138,81 @@ public class RouteManagerAccessTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync($"/api/workplaces/{nordvagId}/issues")).StatusCode);
     }
 
+    // US-5.2, andra kriteriet: Saras lista innehåller arbetsplatserna på hennes rutt och inga andra.
+    [Fact]
+    public async Task GetManagedWorkplaces_RouteManager_ListsOnlyWorkplacesOnOwnRoutes()
+    {
+        var sara = await _factory.CreateClientForAsync("3001");
+
+        var response = await sara.GetAsync("/api/me/workplaces");
+
+        // Så: fartyget står före terminalen, båda hör till Göteborg–Kiel, och typen kommer som text.
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var workplaces = (await response.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray().ToList();
+        Assert.Equal(new[] { "M/S Nordvåg", "Terminal Göteborg" }, workplaces.Select(w => w.GetProperty("name").GetString()));
+        Assert.Equal(new[] { "Ship", "Terminal" }, workplaces.Select(w => w.GetProperty("type").GetString()));
+        Assert.All(workplaces, w => Assert.Equal("Göteborg–Kiel", w.GetProperty("routeName").GetString()));
+
+        // Så: fartyget på den andra rutten finns inte med.
+        Assert.DoesNotContain("M/S Testvik", await response.Content.ReadAsStringAsync());
+    }
+
+    // Antalet öppna problem på raden stämmer med listan som samma användare får för arbetsplatsen.
+    [Fact]
+    public async Task GetManagedWorkplaces_RouteManager_CountMatchesTheOpenIssuesList()
+    {
+        var sara = await _factory.CreateClientForAsync("3001");
+
+        var workplaces = (await sara.GetFromJsonAsync<JsonElement>("/api/me/workplaces")).EnumerateArray().ToList();
+
+        foreach (var workplace in workplaces)
+        {
+            var id = workplace.GetProperty("id").GetInt32();
+            var issues = await sara.GetFromJsonAsync<JsonElement>($"/api/workplaces/{id}/issues");
+
+            // De stängda problemen i seed-datan räknas alltså inte, och antalet är större än noll på båda.
+            Assert.Equal(issues.GetArrayLength(), workplace.GetProperty("openIssueCount").GetInt32());
+            Assert.True(issues.GetArrayLength() > 0);
+        }
+    }
+
+    // Den andra ruttansvariga får sitt fartyg, med dess enda öppna problem, och inget från Göteborg–Kiel.
+    [Fact]
+    public async Task GetManagedWorkplaces_OtherRouteManager_ListsOnlyTheOtherRoute()
+    {
+        var other = await _factory.CreateClientForAsync(OtherManagerNumber);
+
+        var workplaces = (await other.GetFromJsonAsync<JsonElement>("/api/me/workplaces")).EnumerateArray().ToList();
+
+        var ship = Assert.Single(workplaces);
+        Assert.Equal("M/S Testvik", ship.GetProperty("name").GetString());
+        Assert.Equal(_otherShipId, ship.GetProperty("id").GetInt32());
+        Assert.Equal(1, ship.GetProperty("openIssueCount").GetInt32());
+    }
+
+    // Behörighetsmatrisen: endpointen är för ruttansvarig. Personal, skiftledare och admin får 403, utan token 401.
+    [Theory]
+    [InlineData("1001")]
+    [InlineData("1002")]
+    [InlineData("9001")]
+    public async Task GetManagedWorkplaces_OtherRole_Returns403(string employeeNumber)
+    {
+        var client = await _factory.CreateClientForAsync(employeeNumber);
+
+        var response = await client.GetAsync("/api/me/workplaces");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.DoesNotContain("Nordvåg", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task GetManagedWorkplaces_WithoutToken_Returns401()
+    {
+        var response = await _factory.CreateClient().GetAsync("/api/me/workplaces");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
     // Själva databasfrågan bakom regeln, provad direkt mot repositoryt.
     [Fact]
     public async Task IsOnRouteManagedBy_AnswersPerRouteAndUser()

@@ -16,4 +16,8 @@ public interface IWorkplaceRepository
     // så den som frågar kan inte skilja de två fallen åt.
     // Metoden tittar inte på användarens roll. Den kontrollerar användningsfallet innan det anropar hit.
     Task<bool> IsOnRouteManagedByAsync(int workplaceId, int userId);
+
+    // Hämtar alla arbetsplatser på de rutter som användaren ansvarar för, med antalet öppna problem på var och en.
+    // Sorterade på rutt, sedan fartyg före terminaler, sedan namn. Ansvarar användaren inte för någon rutt blir listan tom.
+    Task<IReadOnlyList<WorkplaceSummary>> GetManagedByAsync(int userId);
 }

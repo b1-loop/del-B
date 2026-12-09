@@ -193,6 +193,11 @@ public class IssueServiceTests
         {
             throw new NotSupportedException("Används inte av IssueService.");
         }
+
+        public Task<IReadOnlyList<WorkplaceSummary>> GetManagedByAsync(int userId)
+        {
+            throw new NotSupportedException("Används inte av IssueService.");
+        }
     }
 
     // Låtsasversion av IIssueRepository. Den håller problemen i minnet, per arbetsplats,

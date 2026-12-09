@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Serviceloggen.Application.Abstractions;
 using Serviceloggen.Infrastructure.Persistence;
+using Serviceloggen.Infrastructure.Security;
 
 namespace Serviceloggen.Infrastructure;
 
@@ -18,6 +20,11 @@ public static class DependencyInjection
         // Registrerar AppDbContext: när en klass ber om den skapas den med PostgreSQL och anslutningssträngen.
         // En ny AppDbContext skapas för varje HTTP-anrop och städas bort när anropet är klart.
         services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
+
+        // Kopplar ihop kontraktet med klassen: den som ber om en IPasswordHasher får en IdentityPasswordHasher.
+        // Singleton betyder att ett enda objekt delas av hela appen. Det går bra här,
+        // eftersom klassen inte sparar något mellan anropen.
+        services.AddSingleton<IPasswordHasher, IdentityPasswordHasher>();
 
         // Lämnar tillbaka listan, så att fler registreringar kan hakas på i en kedja.
         return services;

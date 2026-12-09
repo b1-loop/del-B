@@ -19,6 +19,9 @@ public class AppDbContext : DbContext
     // Varje DbSet är ingången till en tabell. "=> Set<T>()" hämtar den från EF Core när någon frågar.
     public DbSet<Route> Routes => Set<Route>();
 
+    // Kopplingen mellan rutter och ruttansvariga (US-5.2).
+    public DbSet<RouteManager> RouteManagers => Set<RouteManager>();
+
     public DbSet<Workplace> Workplaces => Set<Workplace>();
 
     public DbSet<Category> Categories => Set<Category>();

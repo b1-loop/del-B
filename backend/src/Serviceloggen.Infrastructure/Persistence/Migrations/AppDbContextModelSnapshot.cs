@@ -251,6 +251,21 @@ namespace Serviceloggen.Infrastructure.Persistence.Migrations
                     b.ToTable("Routes");
                 });
 
+            modelBuilder.Entity("Serviceloggen.Domain.Entities.RouteManager", b =>
+                {
+                    b.Property<int>("RouteId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("RouteId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("RouteManagers");
+                });
+
             modelBuilder.Entity("Serviceloggen.Domain.Entities.Shift", b =>
                 {
                     b.Property<int>("Id")
@@ -449,6 +464,21 @@ namespace Serviceloggen.Infrastructure.Persistence.Migrations
                     b.HasOne("Serviceloggen.Domain.Entities.Issue", null)
                         .WithMany("Events")
                         .HasForeignKey("IssueId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Serviceloggen.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Serviceloggen.Domain.Entities.RouteManager", b =>
+                {
+                    b.HasOne("Serviceloggen.Domain.Entities.Route", null)
+                        .WithMany()
+                        .HasForeignKey("RouteId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 

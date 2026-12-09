@@ -62,6 +62,10 @@ public class DatabaseSeeder
             await SeedBaseDataAsync(testPassword);
         }
 
+        // Körs vid varje start och lägger bara till kopplingen om den saknas.
+        // En databas som fylldes innan kopplingen fanns får den på så sätt också.
+        await EnsureRouteManagerAsync();
+
         // Körs vid varje start, så att det alltid finns ett pågående skift och kommande avgångar.
         await RefillScheduleAsync(utcNow);
 
@@ -113,6 +117,29 @@ public class DatabaseSeeder
             CreateUser("9001", "Admin", UserRole.Admin, workplaceId: null, testPassword));
 
         await _db.SaveChangesAsync();
+    }
+
+    // Kopplar den ruttansvariga Sara (3001) till rutten Göteborg–Kiel, om kopplingen inte redan finns (US-5.2).
+    // Metoden går att köra hur många gånger som helst med samma resultat.
+    private async Task EnsureRouteManagerAsync()
+    {
+        var routeId = await _db.Routes
+            .Where(route => route.Name == "Göteborg–Kiel")
+            .Select(route => route.Id)
+            .SingleAsync();
+        var saraId = await _db.Users
+            .Where(user => user.EmployeeNumber == "3001")
+            .Select(user => user.Id)
+            .SingleAsync();
+
+        var alreadyLinked = await _db.RouteManagers
+            .AnyAsync(routeManager => routeManager.RouteId == routeId && routeManager.UserId == saraId);
+
+        if (!alreadyLinked)
+        {
+            _db.RouteManagers.Add(new RouteManager(routeId, saraId));
+            await _db.SaveChangesAsync();
+        }
     }
 
     // Del 2: ser till att det finns avgångar och skift från två dagar bakåt till fjorton dagar framåt.

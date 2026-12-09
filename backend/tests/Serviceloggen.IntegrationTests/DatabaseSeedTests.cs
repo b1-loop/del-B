@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Serviceloggen.Domain.Enums;
 using Serviceloggen.Infrastructure.Persistence;
+using Serviceloggen.Infrastructure.Persistence.Seeding;
 
 namespace Serviceloggen.IntegrationTests;
 
@@ -46,6 +47,11 @@ public class DatabaseSeedTests
         Assert.Equal("Hytt 7312", recurring.Location);
         Assert.Equal(IssueStatus.Open, recurring.Status);
 
+        // Så: den ruttansvariga Sara är kopplad till rutten Göteborg–Kiel, och bara en gång (US-5.2).
+        var saraId = await db.Users.Where(user => user.EmployeeNumber == "3001").Select(user => user.Id).SingleAsync();
+        var saraRouteId = await db.RouteManagers.Where(rm => rm.UserId == saraId).Select(rm => rm.RouteId).SingleAsync();
+        Assert.Equal("Göteborg–Kiel", await db.Routes.Where(route => route.Id == saraRouteId).Select(route => route.Name).SingleAsync());
+
         // Så: det finns ingen kategori för säkerhet (KF-9).
         Assert.False(await db.Categories.AnyAsync(category => category.Name == "Säkerhet"));
 
@@ -67,6 +73,25 @@ public class DatabaseSeedTests
 
         Assert.Equal(2, ongoingShifts.Count);
         Assert.Equal(2, ongoingShifts.Select(shift => shift.WorkplaceId).Distinct().Count());
+    }
+
+    // Seedern körs vid varje start av API:t. En andra körning ska inte lägga till något som redan finns:
+    // varken en andra koppling mellan Sara och rutten eller nya exempelproblem.
+    [Fact]
+    public async Task SeedAgain_AlreadySeededDatabase_AddsNoDuplicates()
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var seeder = scope.ServiceProvider.GetRequiredService<DatabaseSeeder>();
+        var routeManagersBefore = await db.RouteManagers.CountAsync();
+        var routesBefore = await db.Routes.CountAsync();
+
+        // När: seedern körs en gång till, som vid en omstart.
+        await seeder.SeedAsync(ApiFactory.TestPassword, DateTime.UtcNow);
+
+        // Så: antalet kopplingar och rutter är oförändrat.
+        Assert.Equal(routeManagersBefore, await db.RouteManagers.CountAsync());
+        Assert.Equal(routesBefore, await db.Routes.CountAsync());
     }
 
     [Fact]

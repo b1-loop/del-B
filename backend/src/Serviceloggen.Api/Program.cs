@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
@@ -5,6 +6,7 @@ using Serviceloggen.Api.ErrorHandling;
 using Serviceloggen.Application.Abstractions;
 using Serviceloggen.Application.Auth;
 using Serviceloggen.Application.Issues;
+using Serviceloggen.Application.Workplaces;
 using Serviceloggen.Infrastructure;
 using Serviceloggen.Infrastructure.Persistence;
 using Serviceloggen.Infrastructure.Security;
@@ -18,7 +20,12 @@ using Serviceloggen.Infrastructure.Security;
 var builder = WebApplication.CreateBuilder(args);
 
 // Talar om att vi använder controllers, alltså klasser där varje metod svarar på en endpoint.
-builder.Services.AddControllers();
+// AddJsonOptions ställer in hur svaren görs om till JSON. JsonStringEnumConverter gör att enum-värden
+// skickas som text ("Ship") i stället för som siffra (0). Text går att läsa i appen,
+// och svaren ändras inte om någon byter ordning på värdena i en enum.
+builder.Services
+    .AddControllers()
+    .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
 // Hämtar anslutningssträngen till databasen från inställningarna (user secrets lokalt, miljövariabler i drift).
 // Den innehåller lösenordet och får därför aldrig stå i koden eller i appsettings.json.
@@ -43,6 +50,7 @@ builder.Services.AddInfrastructure(connectionString, jwtSettings);
 // eftersom LoginService använder IUserRepository som också är scoped.
 builder.Services.AddScoped<LoginService>();
 builder.Services.AddScoped<IssueService>();
+builder.Services.AddScoped<WorkplaceService>();
 
 // Autentisering: talar om hur API:t tar reda på vem som anropar. "JwtBearer" betyder att token
 // skickas i rubriken "Authorization: Bearer <token>" i varje anrop.

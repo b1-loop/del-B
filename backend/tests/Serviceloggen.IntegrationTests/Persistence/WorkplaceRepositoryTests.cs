@@ -69,7 +69,7 @@ public class WorkplaceRepositoryTests
         var workplaces = scope.ServiceProvider.GetRequiredService<IWorkplaceRepository>();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var terminalId = await db.Workplaces
-            .Where(workplace => workplace.Type == WorkplaceType.Terminal)
+            .Where(workplace => workplace.Name == "Terminal Göteborg")
             .Select(workplace => workplace.Id)
             .SingleAsync();
         var departure = await GetAnyDepartureAsync(scope);

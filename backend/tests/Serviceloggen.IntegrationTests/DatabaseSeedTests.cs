@@ -30,8 +30,11 @@ public class DatabaseSeedTests
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
         // Så: grunddatan finns.
-        Assert.Equal(1, await db.Routes.CountAsync());
-        Assert.Equal(2, await db.Workplaces.CountAsync());
+        // Seed-datan slås upp på namn och räknas inte som "alla rader": databasen delas med andra testklasser,
+        // och några av dem lägger till egna rutter, arbetsplatser och konton.
+        var routeId = await db.Routes.Where(route => route.Name == "Göteborg–Kiel").Select(route => route.Id).SingleAsync();
+        var seedWorkplaceIds = await db.Workplaces.Where(workplace => workplace.RouteId == routeId).Select(workplace => workplace.Id).ToListAsync();
+        Assert.Equal(2, seedWorkplaceIds.Count);
         Assert.Equal(7, await db.Categories.CountAsync());
 
         // Användarna kontrolleras på sina anställningsnummer, inte på antalet rader.
@@ -39,11 +42,11 @@ public class DatabaseSeedTests
         var seedNumbers = new[] { "1001", "1002", "1003", "2001", "2002", "2003", "3001", "9001" };
         Assert.Equal(8, await db.Users.CountAsync(user => seedNumbers.Contains(user.EmployeeNumber)));
 
-        Assert.Equal(7, await db.Issues.CountAsync());
+        Assert.Equal(7, await db.Issues.CountAsync(issue => seedWorkplaceIds.Contains(issue.WorkplaceId)));
 
         // Så: exakt ett exempelproblem är återkommande, det öppna i hytt 7312 (KF-6).
         // Markeringen har alltså klarat vägen till databasen och tillbaka.
-        var recurring = await db.Issues.SingleAsync(issue => issue.IsRecurring);
+        var recurring = await db.Issues.SingleAsync(issue => issue.IsRecurring && seedWorkplaceIds.Contains(issue.WorkplaceId));
         Assert.Equal("Hytt 7312", recurring.Location);
         Assert.Equal(IssueStatus.Open, recurring.Status);
 

@@ -1,4 +1,5 @@
 using Serviceloggen.Infrastructure;
+using Serviceloggen.Infrastructure.Persistence;
 
 // Program.cs är startpunkten för API:t. Filen gör två saker i tur och ordning:
 // 1. Registrerar de tjänster som appen behöver (allt före builder.Build()).
@@ -24,6 +25,20 @@ builder.Services.AddInfrastructure(connectionString);
 
 // Bygger den färdiga appen. Efter den här raden går det inte att registrera fler tjänster.
 var app = builder.Build();
+
+// Gör databasen redo innan appen börjar ta emot anrop, om inställningen är påslagen.
+// Den står i appsettings.json. Tester som saknar databas stänger av den.
+if (app.Configuration.GetValue<bool>("Database:InitializeOnStartup"))
+{
+    // Lösenordet för testkontona läses från inställningarna (user secrets lokalt, miljövariabel i drift),
+    // så att det aldrig står i koden.
+    var testPassword = app.Configuration["Seed:TestPassword"]
+        ?? throw new InvalidOperationException(
+            "Inställningen 'Seed:TestPassword' saknas. Sätt den med user secrets lokalt eller som miljövariabel i drift.");
+
+    // Kör migreringar som saknas och fyller en tom databas med testdata.
+    await app.Services.InitializeDatabaseAsync(testPassword);
+}
 
 // Härifrån beskrivs kedjan som varje anrop passerar, uppifrån och ner (middleware).
 

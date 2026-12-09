@@ -47,4 +47,19 @@ public class WorkplaceRepository : IWorkplaceRepository
 
         return new WorkplaceOverview(workplace.Id, workplace.Name, workplace.Type, workplace.RouteName, ongoingDeparture);
     }
+
+    // Svarar på om arbetsplatsen ligger på en rutt som användaren ansvarar för (US-5.2).
+    // Arbetsplatsen kopplas ihop med raderna i RouteManagers som har samma rutt.
+    // Finns det minst en sådan rad för den här användaren är svaret ja.
+    public async Task<bool> IsOnRouteManagedByAsync(int workplaceId, int userId)
+    {
+        var matches =
+            from workplace in _db.Workplaces
+            join routeManager in _db.RouteManagers on workplace.RouteId equals routeManager.RouteId
+            where workplace.Id == workplaceId && routeManager.UserId == userId
+            select workplace.Id;
+
+        // AnyAsync frågar bara "finns det någon rad?". Databasen kan sluta leta vid första träffen.
+        return await matches.AnyAsync();
+    }
 }

@@ -2,6 +2,7 @@ using Serviceloggen.Application.Abstractions;
 using Serviceloggen.Application.Auth;
 using Serviceloggen.Application.Exceptions;
 using Serviceloggen.Application.Issues;
+using Serviceloggen.Application.Workplaces;
 using Serviceloggen.Domain.Enums;
 
 namespace Serviceloggen.UnitTests.Application.Issues;
@@ -15,7 +16,11 @@ public class IssueServiceTests
     private const int ShipId = 1;
     private const int TerminalId = 2;
 
+    // Den ruttansvariga Saras påhittade användar-id.
+    private const int SaraId = 30;
+
     private readonly FakeIssueRepository _issues = new();
+    private readonly FakeWorkplaceRepository _workplaces = new();
     private readonly IssueService _service;
 
     // xUnit skapar en ny instans av testklassen för varje test, så varje test börjar med
@@ -24,7 +29,7 @@ public class IssueServiceTests
     {
         _issues.Add(ShipId, new OpenIssueItem(10, "Hytt 7312", "Hytt", "Ida", DateTime.UtcNow, IsRecurring: true));
         _issues.Add(TerminalId, new OpenIssueItem(20, "Incheckning fil 3", "Skyltning", "Omar", DateTime.UtcNow, IsRecurring: false));
-        _service = new IssueService(_issues);
+        _service = new IssueService(_issues, _workplaces);
     }
 
     // US-1.4 och US-5.2: personal och skiftledare får listan för sin egen arbetsplats.
@@ -86,18 +91,71 @@ public class IssueServiceTests
         Assert.Equal(other.Message, unknown.Message);
     }
 
-    // Behörighetsmatrisen: admin ser inga problem. Ruttansvarig nekas tills US-5.2 (#23) är byggd.
-    // Ingen av rollerna har en arbetsplats.
-    [Theory]
-    [InlineData(UserRole.Admin)]
-    [InlineData(UserRole.RouteManager)]
-    public async Task GetOpenIssues_RoleWithoutWorkplace_Throws(UserRole role)
+    // Behörighetsmatrisen: admin ser inga problem, på någon arbetsplats.
+    [Fact]
+    public async Task GetOpenIssues_Admin_Throws()
     {
-        var user = new CurrentUser(Id: 9, role, WorkplaceId: null);
+        var admin = new CurrentUser(Id: 9, UserRole.Admin, WorkplaceId: null);
 
-        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetOpenIssuesAsync(user, ShipId));
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetOpenIssuesAsync(admin, ShipId));
 
         Assert.Empty(_issues.RequestedWorkplaceIds);
+    }
+
+    // US-5.2, andra kriteriet: ruttansvarig ser alla arbetsplatser på sina rutter, både fartyg och terminal.
+    [Theory]
+    [InlineData(ShipId, "Hytt 7312")]
+    [InlineData(TerminalId, "Incheckning fil 3")]
+    public async Task GetOpenIssues_RouteManagerOfTheRoute_ReturnsIssuesForEveryWorkplaceOnIt(int workplaceId, string expectedLocation)
+    {
+        // Givet: Sara (användare 30) ansvarar för rutten som både fartyget och terminalen ligger på.
+        _workplaces.AddManagedWorkplace(workplaceId: ShipId, userId: SaraId);
+        _workplaces.AddManagedWorkplace(workplaceId: TerminalId, userId: SaraId);
+        var sara = new CurrentUser(SaraId, UserRole.RouteManager, WorkplaceId: null);
+
+        var list = await _service.GetOpenIssuesAsync(sara, workplaceId);
+
+        Assert.Equal(expectedLocation, Assert.Single(list).Location);
+    }
+
+    // US-5.2 och MB-3: en ruttansvarig för en annan rutt nekas, och problemen hämtas aldrig.
+    [Fact]
+    public async Task GetOpenIssues_RouteManagerOfAnotherRoute_ThrowsAndNeverFetchesIssues()
+    {
+        // Givet: Sara ansvarar för fartygets rutt. En annan ruttansvarig (användare 31) gör det inte.
+        _workplaces.AddManagedWorkplace(workplaceId: ShipId, userId: SaraId);
+        var other = new CurrentUser(Id: 31, UserRole.RouteManager, WorkplaceId: null);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetOpenIssuesAsync(other, ShipId));
+
+        Assert.Empty(_issues.RequestedWorkplaceIds);
+    }
+
+    // Kopplingen i databasen räcker inte ensam: rollen måste också vara ruttansvarig.
+    // En personal som av misstag står som ansvarig för en rutt får inte se andra arbetsplatser på den.
+    [Fact]
+    public async Task GetOpenIssues_StaffWhoIsListedAsRouteManager_StillSeesOnlyOwnWorkplace()
+    {
+        // Givet: Ida (användare 7) arbetar på fartyget men står felaktigt som ansvarig för terminalens rutt.
+        _workplaces.AddManagedWorkplace(workplaceId: TerminalId, userId: 7);
+        var ida = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetOpenIssuesAsync(ida, TerminalId));
+
+        // Så: kopplingen slogs aldrig upp, och inga problem hämtades.
+        Assert.Empty(_workplaces.RouteChecks);
+        Assert.Empty(_issues.RequestedWorkplaceIds);
+    }
+
+    // Personalens kontroll behöver ingen databas: arbetsplatsen står i token.
+    [Fact]
+    public async Task GetOpenIssues_StaffOnOwnWorkplace_NeverLooksUpRoutes()
+    {
+        var ida = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
+
+        await _service.GetOpenIssuesAsync(ida, ShipId);
+
+        Assert.Empty(_workplaces.RouteChecks);
     }
 
     // En personal vars konto saknar arbetsplats (ska inte finnas, men kontot kan vara fel upplagt)
@@ -108,6 +166,33 @@ public class IssueServiceTests
         var user = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: null);
 
         await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetOpenIssuesAsync(user, ShipId));
+    }
+
+    // Låtsasversion av IWorkplaceRepository. Den håller reda på vilka arbetsplatser som ligger på
+    // en rutt som en viss användare ansvarar för, och skriver upp varje fråga om det.
+    private class FakeWorkplaceRepository : IWorkplaceRepository
+    {
+        private readonly HashSet<(int WorkplaceId, int UserId)> _managed = new();
+
+        // Varje uppslag skrivs upp här, så att ett test kan visa att kopplingen aldrig kontrollerades.
+        public List<(int WorkplaceId, int UserId)> RouteChecks { get; } = new();
+
+        public void AddManagedWorkplace(int workplaceId, int userId)
+        {
+            _managed.Add((workplaceId, userId));
+        }
+
+        public Task<bool> IsOnRouteManagedByAsync(int workplaceId, int userId)
+        {
+            RouteChecks.Add((workplaceId, userId));
+            return Task.FromResult(_managed.Contains((workplaceId, userId)));
+        }
+
+        // IssueService använder inte den här metoden. Anropas den ändå är det ett fel i testet.
+        public Task<WorkplaceOverview?> GetOverviewAsync(int workplaceId, DateTime utcNow)
+        {
+            throw new NotSupportedException("Används inte av IssueService.");
+        }
     }
 
     // Låtsasversion av IIssueRepository. Den håller problemen i minnet, per arbetsplats,

@@ -142,13 +142,11 @@ public class OpenIssuesEndpointTests
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
-    // Behörighetsmatrisen: admin ser inga problem. Ruttansvarig (3001) nekas tills US-5.2 (#23) är byggd.
-    [Theory]
-    [InlineData("9001")]
-    [InlineData("3001")]
-    public async Task GetOpenIssues_RoleWithoutWorkplace_Returns403(string employeeNumber)
+    // Behörighetsmatrisen: admin (9001) ser inga problem.
+    [Fact]
+    public async Task GetOpenIssues_Admin_Returns403()
     {
-        var client = await _factory.CreateClientForAsync(employeeNumber);
+        var client = await _factory.CreateClientForAsync("9001");
         var shipId = await GetOwnWorkplaceIdAsync(await _factory.CreateClientForAsync("1001"));
 
         var response = await client.GetAsync($"/api/workplaces/{shipId}/issues");

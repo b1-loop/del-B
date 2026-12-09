@@ -10,4 +10,10 @@ public interface IWorkplaceRepository
     // "Pågår" betyder från avgångstid till ankomsttid, samma regel som Departure.IsOngoingAt.
     // Svaret är null om arbetsplatsen inte finns.
     Task<WorkplaceOverview?> GetOverviewAsync(int workplaceId, DateTime utcNow);
+
+    // Svarar på om arbetsplatsen ligger på en rutt som användaren står som ansvarig för (US-5.2).
+    // Svaret är false både när arbetsplatsen inte finns och när den ligger på någon annans rutt,
+    // så den som frågar kan inte skilja de två fallen åt.
+    // Metoden tittar inte på användarens roll. Den kontrollerar användningsfallet innan det anropar hit.
+    Task<bool> IsOnRouteManagedByAsync(int workplaceId, int userId);
 }

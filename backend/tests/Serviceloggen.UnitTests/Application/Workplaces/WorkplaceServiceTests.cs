@@ -93,5 +93,11 @@ public class WorkplaceServiceTests
             // GetValueOrDefault lämnar null om arbetsplatsen inte finns i samlingen.
             return Task.FromResult(_overviews.GetValueOrDefault(workplaceId));
         }
+
+        // WorkplaceService.GetMyWorkplaceAsync använder inte den här metoden. Anropas den ändå är det ett fel i testet.
+        public Task<bool> IsOnRouteManagedByAsync(int workplaceId, int userId)
+        {
+            throw new NotSupportedException("Används inte av GetMyWorkplaceAsync.");
+        }
     }
 }

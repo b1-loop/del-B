@@ -11,3 +11,4 @@ Loggen för Del A finns i [del-A/docs/ai-logg.md](https://github.com/b1-loop/del
 | 2026-12-08 | Claude Code: skrev entiteterna i Domain (Route, Workplace, Category, User, Departure, Issue med historik, Shift, Handover) med regler och 38 enhetstester, och gjorde flera tolkningar av Del A som står i `docs/beslut.md` (nr 13–19) | |
 | 2026-12-08 | Claude Code: installerade EF Core för PostgreSQL, skrev `AppDbContext` och en konfigurationsklass per tabell, och registrerade databasen för dependency injection | |
 | 2026-12-09 | Claude Code: satte upp user secrets för anslutningssträngen, installerade `dotnet-ef` och Design-paketet och skapade migreringen `InitialCreate` | |
+| 2026-12-09 | Claude Code: skrev lösenordshashningen (`IPasswordHasher`), `DatabaseSeeder` med grunddata, sex exempelproblem och påfyllning av avgångar och skift, och kopplade in migrering och seed vid API-start. Besluten står i `docs/beslut.md` (nr 20–22) | |

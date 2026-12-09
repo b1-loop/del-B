@@ -18,9 +18,12 @@ public class HealthEndpointTests : IClassFixture<WebApplicationFactory<Program>>
     public HealthEndpointTests(WebApplicationFactory<Program> factory)
     {
         // API:t vägrar starta utan anslutningssträng. Hälsokontrollen rör aldrig databasen,
-        // så testet ger ett påhittat värde. UseSetting sätter en inställning bara för den här testkörningen.
+        // så testet ger ett påhittat värde och stänger av migrering och seed vid start.
+        // UseSetting sätter en inställning bara för den här testkörningen.
         _client = factory
-            .WithWebHostBuilder(builder => builder.UseSetting("ConnectionStrings:Default", "Host=anvands-inte"))
+            .WithWebHostBuilder(builder => builder
+                .UseSetting("ConnectionStrings:Default", "Host=anvands-inte")
+                .UseSetting("Database:InitializeOnStartup", "false"))
             .CreateClient();
     }
 

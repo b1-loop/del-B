@@ -169,3 +169,22 @@ textarea:focus {
   opacity: 0.6;
   cursor: default;
 }
+
+/* Felruta, t.ex. "Fel anställningsnummer eller lösenord". Röd text och kant, och en svagt röd bakgrund
+   som räknas ut från den röda färgen, så att den fungerar i både ljust och mörkt läge. */
+.error {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+  border: 1px solid var(--red);
+  border-radius: 8px;
+  padding: 9px 10px;
+  font-weight: 500;
+}
+
+/* En mindre förklarande rad inuti felrutan. */
+.error small {
+  display: block;
+  margin-top: 4px;
+  font-weight: 400;
+  color: var(--fg);
+}

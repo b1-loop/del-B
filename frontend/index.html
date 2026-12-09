@@ -1,12 +1,22 @@
 <!doctype html>
-<html lang="en">
+<!-- lang="sv" talar om för webbläsare och skärmläsare att sidan är på svenska. -->
+<html lang="sv">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Gör att sidan får mobilens bredd i stället för att visas som en förminskad datorsida (KF-2: mobilen först). -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>frontend</title>
+    <!-- Typsnitten från prototypen i Del A. De två första raderna öppnar anslutningen i förväg, så att de laddas fortare. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&family=Space+Grotesk:wght@500;600&display=swap"
+    />
+    <title>Serviceloggen</title>
   </head>
   <body>
+    <!-- Hela appen ritas av React inuti den här rutan. Se src/main.tsx. -->
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

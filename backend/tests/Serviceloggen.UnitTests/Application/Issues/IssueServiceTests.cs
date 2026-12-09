@@ -29,7 +29,9 @@ public class IssueServiceTests
     {
         _issues.Add(ShipId, new OpenIssueItem(10, "Hytt 7312", "Hytt", "Ida", DateTime.UtcNow, IsRecurring: true));
         _issues.Add(TerminalId, new OpenIssueItem(20, "Incheckning fil 3", "Skyltning", "Omar", DateTime.UtcNow, IsRecurring: false));
-        _service = new IssueService(_issues, _workplaces);
+        // Den riktiga behörighetsregeln (WorkplaceAccess) används, med en fake bara för databasen under den.
+        // Testerna här bevisar därför regeln och att IssueService verkligen frågar den.
+        _service = new IssueService(_issues, new WorkplaceAccess(_workplaces));
     }
 
     // US-1.4 och US-5.2: personal och skiftledare får listan för sin egen arbetsplats.

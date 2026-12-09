@@ -1,3 +1,4 @@
+using Serviceloggen.Application.Auth;
 using Serviceloggen.Infrastructure;
 using Serviceloggen.Infrastructure.Persistence;
 using Serviceloggen.Infrastructure.Security;
@@ -31,6 +32,10 @@ jwtSettings.EnsureValid();
 
 // Registrerar databasen och övriga tjänster från Infrastructure för dependency injection.
 builder.Services.AddInfrastructure(connectionString, jwtSettings);
+
+// Registrerar användningsfallen från Application. Scoped, alltså en per HTTP-anrop,
+// eftersom LoginService använder IUserRepository som också är scoped.
+builder.Services.AddScoped<LoginService>();
 
 // Bygger den färdiga appen. Efter den här raden går det inte att registrera fler tjänster.
 var app = builder.Build();

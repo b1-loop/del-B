@@ -1,19 +1,15 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { login } from '../api/auth.ts'
-import type { LoginResult } from '../api/auth.ts'
 import { ApiError } from '../api/client.ts'
-import { saveToken } from '../auth/tokenStorage.ts'
-
-// Det som komponenten tar emot utifrån ("props"). Här en enda sak:
-// en funktion som anropas när inloggningen har lyckats, så att App kan byta vy.
-type LoginPageProps = {
-  onLoggedIn: (result: LoginResult) => void
-}
+import { useAuth } from '../auth/AuthContext.ts'
 
 // Inloggningsvyn (US-5.1): anställningsnummer, lösenord och knappen "Logga in".
 // Vyn har tre lägen: vila, laddning (ett anrop pågår) och fel (ett meddelande visas).
-export function LoginPage({ onLoggedIn }: LoginPageProps) {
+export function LoginPage() {
+  // login kommer från context. Den loggar in, sparar token och uppdaterar inloggningsläget,
+  // och då byter App vy av sig själv. Vyn här behöver bara ta hand om formuläret och felen.
+  const { login } = useAuth()
+
   // useState låter komponenten komma ihåg ett värde mellan omritningarna.
   // Varje rad ger värdet och en funktion som ändrar det. När funktionen anropas ritas vyn om.
   const [employeeNumber, setEmployeeNumber] = useState('')
@@ -47,11 +43,8 @@ export function LoginPage({ onLoggedIn }: LoginPageProps) {
     setIsLoading(true)
 
     try {
-      const result = await login(employeeNumber, password)
-
-      // Token sparas, så att API-klienten skickar med den i alla anrop härefter.
-      saveToken(result.accessToken)
-      onLoggedIn(result)
+      // Lyckas inloggningen byter App vy, och den här komponenten försvinner från skärmen.
+      await login(employeeNumber, password)
     } catch (caught) {
       // Feltillstånd. Ett ApiError har redan ett meddelande som går att visa.
       // Vid fel uppgifter är det API:ts egen text: "Fel anställningsnummer eller lösenord" (US-5.1).

@@ -34,3 +34,17 @@ export function login(employeeNumber: string, password: string): Promise<LoginRe
     body: { employeeNumber, password },
   })
 }
+
+// Svaret från GET /api/auth/me: vem som är inloggad, läst ur token av API:t.
+export type CurrentUser = {
+  id: number
+  name: string
+  role: Role
+  // null för ruttansvarig och admin, som inte hör till en arbetsplats.
+  workplaceId: number | null
+}
+
+// Frågar API:t vem den sparade token tillhör. Ger 401 (ett ApiError) om token saknas eller inte längre gäller.
+export function getCurrentUser(): Promise<CurrentUser> {
+  return api<CurrentUser>('/auth/me')
+}

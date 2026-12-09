@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Serviceloggen.Api.Controllers;
@@ -10,6 +11,9 @@ namespace Serviceloggen.Api.Controllers;
 [ApiController]
 // [Route] bestämmer adressen. Alla metoder i klassen nås under /api/health.
 [Route("api/health")]
+// [AllowAnonymous] undantar klassen från regeln att alla endpoints kräver inloggning.
+// Hälsokontrollen måste gå att nå utan token, eftersom driftmiljön använder den.
+[AllowAnonymous]
 // ControllerBase är basklassen för controllers som svarar med data (JSON) och inte med HTML-sidor.
 public class HealthController : ControllerBase
 {

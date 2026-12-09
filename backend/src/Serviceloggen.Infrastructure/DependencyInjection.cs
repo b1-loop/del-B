@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Serviceloggen.Application.Abstractions;
 using Serviceloggen.Infrastructure.Persistence;
+using Serviceloggen.Infrastructure.Persistence.Repositories;
 using Serviceloggen.Infrastructure.Persistence.Seeding;
 using Serviceloggen.Infrastructure.Security;
 
@@ -16,7 +17,10 @@ public static class DependencyInjection
     // En "extension method": ordet "this" framför första parametern gör att metoden
     // kan anropas som om den hörde till IServiceCollection, alltså builder.Services.AddInfrastructure(...).
     // IServiceCollection är listan över allt som appen kan dela ut till klasser som behöver det.
-    public static IServiceCollection AddInfrastructure(this IServiceCollection services, string connectionString)
+    public static IServiceCollection AddInfrastructure(
+        this IServiceCollection services,
+        string connectionString,
+        JwtSettings jwtSettings)
     {
         // Registrerar AppDbContext: när en klass ber om den skapas den med PostgreSQL och anslutningssträngen.
         // En ny AppDbContext skapas för varje HTTP-anrop och städas bort när anropet är klart.
@@ -26,6 +30,18 @@ public static class DependencyInjection
         // Singleton betyder att ett enda objekt delas av hela appen. Det går bra här,
         // eftersom klassen inte sparar något mellan anropen.
         services.AddSingleton<IPasswordHasher, IdentityPasswordHasher>();
+
+        // JWT-inställningarna registreras som ett färdigt objekt, så att JwtTokenService kan be om dem
+        // i sin konstruktor. Api använder samma objekt när den kontrollerar token som kommer in.
+        services.AddSingleton(jwtSettings);
+
+        // Den som ber om en ITokenService får en JwtTokenService. Singleton går bra,
+        // eftersom klassen bara läser inställningarna och inte sparar något mellan anropen.
+        services.AddSingleton<ITokenService, JwtTokenService>();
+
+        // Den som ber om en IUserRepository får en UserRepository. Scoped, alltså en per HTTP-anrop,
+        // eftersom den använder AppDbContext som också är scoped.
+        services.AddScoped<IUserRepository, UserRepository>();
 
         // Klassen som fyller en tom databas med testdata. Scoped, eftersom den använder AppDbContext,
         // som också är scoped. En tjänst får inte leva längre än det den är beroende av.

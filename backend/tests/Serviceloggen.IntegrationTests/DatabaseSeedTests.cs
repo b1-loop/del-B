@@ -1,0 +1,89 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Serviceloggen.Domain.Enums;
+using Serviceloggen.Infrastructure.Persistence;
+
+namespace Serviceloggen.IntegrationTests;
+
+// Kontrollerar att API:t bygger upp databasen vid start: migreringarna körs och testdatan läggs in.
+// Testerna bevisar också att ApiFactory fungerar, eftersom alla andra integrationstester bygger på den.
+
+// Klassen hör till samlingen "Api" och delar därför ApiFactory, och därmed databasen,
+// med de andra testklasserna i samlingen. Se ApiCollection.
+[Collection(ApiCollection.Name)]
+public class DatabaseSeedTests
+{
+    private readonly ApiFactory _factory;
+
+    public DatabaseSeedTests(ApiFactory factory)
+    {
+        _factory = factory;
+    }
+
+    [Fact]
+    public async Task Startup_EmptyDatabase_SeedsBaseData()
+    {
+        // Givet: en tom databas. När: API:t startar, vilket sker när vi ber om dess tjänster.
+        // AppDbContext delas ut per scope, så testet öppnar ett eget, på samma sätt som DatabaseInitializer.
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        // Så: grunddatan finns.
+        Assert.Equal(1, await db.Routes.CountAsync());
+        Assert.Equal(2, await db.Workplaces.CountAsync());
+        Assert.Equal(7, await db.Categories.CountAsync());
+        Assert.Equal(8, await db.Users.CountAsync());
+        Assert.Equal(6, await db.Issues.CountAsync());
+
+        // Så: det finns ingen kategori för säkerhet (KF-9).
+        Assert.False(await db.Categories.AnyAsync(category => category.Name == "Säkerhet"));
+
+        // Så: lösenordet är sparat som en hash, aldrig i klartext.
+        Assert.False(await db.Users.AnyAsync(user => user.PasswordHash.Contains(ApiFactory.TestPassword)));
+    }
+
+    [Fact]
+    public async Task Startup_EmptyDatabase_CreatesOngoingShiftForEachWorkplace()
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var now = DateTime.UtcNow;
+
+        // Så: varje arbetsplats har exakt ett skift som pågår just nu. Det behövs för överlämningen (US-2.1).
+        var ongoingShifts = await db.Shifts
+            .Where(shift => shift.StartsAt <= now && now < shift.EndsAt)
+            .ToListAsync();
+
+        Assert.Equal(2, ongoingShifts.Count);
+        Assert.Equal(2, ongoingShifts.Select(shift => shift.WorkplaceId).Distinct().Count());
+    }
+
+    [Fact]
+    public async Task ReadIssue_WithHistory_KeepsEventsExactlyAsSaved()
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        // När: ett stängt problem läses upp ur databasen tillsammans med sin historik.
+        // Include säger åt EF Core att hämta händelserna i samma fråga.
+        var issue = await db.Issues
+            .Include(i => i.Events)
+            .SingleAsync(i => i.Location == "Lounge däck 9");
+
+        // Så: problemet har kvar sin status och uppgifterna om stängningen.
+        Assert.Equal(IssueStatus.Resolved, issue.Status);
+        Assert.NotNull(issue.ClosedById);
+        Assert.NotNull(issue.ClosedAt);
+
+        // Så: historiken har exakt de två händelser som sparades, i rätt ordning.
+        // Hade EF Core använt den vanliga konstruktorn vid läsningen hade det funnits en extra "Created".
+        var events = issue.Events.OrderBy(e => e.At).ToList();
+        Assert.Equal(2, events.Count);
+        Assert.Equal(IssueEventType.Created, events[0].Type);
+        Assert.Equal(IssueEventType.Closed, events[1].Type);
+        Assert.Equal("Routern startades om. Nätet fungerar igen.", events[1].Comment);
+
+        // Så: tiderna kommer tillbaka som UTC.
+        Assert.Equal(DateTimeKind.Utc, issue.CreatedAt.Kind);
+    }
+}

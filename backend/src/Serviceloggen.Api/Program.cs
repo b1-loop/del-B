@@ -1,3 +1,7 @@
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.IdentityModel.Tokens;
+using Serviceloggen.Application.Abstractions;
 using Serviceloggen.Application.Auth;
 using Serviceloggen.Infrastructure;
 using Serviceloggen.Infrastructure.Persistence;
@@ -37,6 +41,52 @@ builder.Services.AddInfrastructure(connectionString, jwtSettings);
 // eftersom LoginService använder IUserRepository som också är scoped.
 builder.Services.AddScoped<LoginService>();
 
+// Autentisering: talar om hur API:t tar reda på vem som anropar. "JwtBearer" betyder att token
+// skickas i rubriken "Authorization: Bearer <token>" i varje anrop.
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        // Behåller namnen på uppgifterna som de står i token ("role", "sub").
+        // Annars byter ASP.NET ut dem mot långa äldre namn, och TokenClaims hade inte stämt.
+        options.MapInboundClaims = false;
+
+        // Reglerna som en token måste klara för att godkännas. Samma inställningar
+        // som JwtTokenService använde när den skapade token.
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            // Signaturen måste stämma med vår hemliga nyckel. Stoppar ändrade och påhittade token (MB-1).
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(jwtSettings.GetKeyBytes()),
+
+            // Token måste vara utgiven av vårt API och avsedd för vår app.
+            ValidateIssuer = true,
+            ValidIssuer = jwtSettings.Issuer,
+            ValidateAudience = true,
+            ValidAudience = jwtSettings.Audience,
+
+            // Token får inte ha gått ut. ClockSkew är hur mycket klockorna får gå fel.
+            // Standardvärdet är fem minuter. Vi har bara en server, så en halv minut räcker.
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromSeconds(30),
+
+            // Talar om vilka uppgifter som är användarens namn och roll, så att t.ex. [Authorize(Roles = ...)] fungerar.
+            NameClaimType = TokenClaims.Name,
+            RoleClaimType = TokenClaims.Role,
+        };
+    });
+
+// Auktorisering: reglerna för vad en inloggad användare får göra.
+// FallbackPolicy gäller alla endpoints som inte säger något annat: de kräver inloggning.
+// En endpoint som någon glömmer att märka blir därmed låst, inte öppen.
+// Undantagen märks med [AllowAnonymous].
+builder.Services.AddAuthorization(options =>
+{
+    options.FallbackPolicy = new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build();
+});
+
 // Bygger den färdiga appen. Efter den här raden går det inte att registrera fler tjänster.
 var app = builder.Build();
 
@@ -59,8 +109,12 @@ if (app.Configuration.GetValue<bool>("Database:InitializeOnStartup"))
 // Skickar anrop som kommer via http vidare till https, så att trafiken är krypterad.
 app.UseHttpsRedirection();
 
-// Kontrollerar om den som anropar har rätt att nå endpointen.
-// Gör ingen nytta förrän vi har lagt till inloggning, men platsen i kedjan är viktig.
+// Autentisering: läser token i anropet, kontrollerar den och fyller i vem användaren är.
+// Ett anrop utan token stoppas inte här. Det går vidare som "inte inloggad".
+app.UseAuthentication();
+
+// Auktorisering: avgör om användaren får nå endpointen. Måste ligga efter UseAuthentication,
+// eftersom den behöver veta vem användaren är. Här blir det 401 om token saknas eller är ogiltig.
 app.UseAuthorization();
 
 // Kopplar varje adress (t.ex. /api/issues) till rätt metod i rätt controller.

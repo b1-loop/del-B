@@ -1,4 +1,7 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Testcontainers.PostgreSql;
@@ -40,6 +43,26 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         // En ny, slumpad JWT-nyckel för varje testkörning. Ingen nyckel behöver då stå i koden,
         // och en token från testerna fungerar aldrig mot något annat API.
         builder.UseSetting("Jwt:Key", Convert.ToBase64String(RandomNumberGenerator.GetBytes(48)));
+    }
+
+    // Skapar en klient som är inloggad som ett av testkontona, t.ex. "1002" för skiftledaren Anton.
+    // Metoden loggar in på riktigt via API:t och lägger token i rubriken Authorization,
+    // så att alla anrop som testet sedan gör med klienten skickar med den.
+    public async Task<HttpClient> CreateClientForAsync(string employeeNumber)
+    {
+        var client = CreateClient();
+
+        var response = await client.PostAsJsonAsync("/api/auth/login",
+            new { employeeNumber, password = TestPassword });
+
+        // Kastar ett fel om inloggningen inte gav 200, så att testet stannar här med en tydlig orsak.
+        response.EnsureSuccessStatusCode();
+
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var token = body.GetProperty("accessToken").GetString();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        return client;
     }
 
     // Körs av xUnit efter sista testet. Stänger först API:t och tar sedan bort containern.

@@ -1,5 +1,8 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Serviceloggen.Api.Contracts;
+using Serviceloggen.Application.Abstractions;
 using Serviceloggen.Application.Auth;
 
 namespace Serviceloggen.Api.Controllers;
@@ -22,6 +25,8 @@ public class AuthController : ControllerBase
     // POST /api/auth/login
     // Svarar 200 med token, roll och arbetsplats om uppgifterna stämmer, annars 401.
     // ASP.NET läser JSON-innehållet i anropet och fyller LoginRequest innan metoden körs.
+    // [AllowAnonymous]: inloggningen är den enda endpoint som måste gå att nå utan token.
+    [AllowAnonymous]
     [HttpPost("login")]
     public async Task<IActionResult> Login(LoginRequest request)
     {
@@ -40,5 +45,25 @@ public class AuthController : ControllerBase
 
         // 200 med LoginResult som JSON. Det är en DTO, så lösenordets hash kan inte följa med.
         return Ok(result);
+    }
+
+    // GET /api/auth/me
+    // Svarar med vem som är inloggad, utifrån token i anropet. Appen använder den för att
+    // ta reda på roll och arbetsplats när sidan laddas om (US-5.1).
+    // Metoden har inget [AllowAnonymous], så den kräver en giltig token. Utan en svarar kedjan 401
+    // innan metoden körs.
+    [HttpGet("me")]
+    public IActionResult Me()
+    {
+        // "User" är den inloggade användaren, som middleware har byggt upp från uppgifterna i token.
+        // Här finns inget anrop till databasen: allt som behövs står i token, och signaturen
+        // garanterar att det är API:t självt som har skrivit det.
+        var workplaceId = User.FindFirstValue(TokenClaims.WorkplaceId);
+
+        return Ok(new CurrentUserResponse(
+            int.Parse(User.FindFirstValue(TokenClaims.UserId)!),
+            User.FindFirstValue(TokenClaims.Name)!,
+            User.FindFirstValue(TokenClaims.Role)!,
+            workplaceId is null ? null : int.Parse(workplaceId)));
     }
 }

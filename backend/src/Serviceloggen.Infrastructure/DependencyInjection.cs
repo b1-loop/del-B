@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Serviceloggen.Application.Abstractions;
 using Serviceloggen.Infrastructure.Persistence;
+using Serviceloggen.Infrastructure.Persistence.Repositories;
 using Serviceloggen.Infrastructure.Persistence.Seeding;
 using Serviceloggen.Infrastructure.Security;
 
@@ -26,6 +27,10 @@ public static class DependencyInjection
         // Singleton betyder att ett enda objekt delas av hela appen. Det går bra här,
         // eftersom klassen inte sparar något mellan anropen.
         services.AddSingleton<IPasswordHasher, IdentityPasswordHasher>();
+
+        // Den som ber om en IUserRepository får en UserRepository. Scoped, alltså en per HTTP-anrop,
+        // eftersom den använder AppDbContext som också är scoped.
+        services.AddScoped<IUserRepository, UserRepository>();
 
         // Klassen som fyller en tom databas med testdata. Scoped, eftersom den använder AppDbContext,
         // som också är scoped. En tjänst får inte leva längre än det den är beroende av.

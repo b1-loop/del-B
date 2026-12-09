@@ -8,9 +8,10 @@ namespace Serviceloggen.IntegrationTests;
 // Kontrollerar att API:t bygger upp databasen vid start: migreringarna körs och testdatan läggs in.
 // Testerna bevisar också att ApiFactory fungerar, eftersom alla andra integrationstester bygger på den.
 
-// IClassFixture<ApiFactory> gör att xUnit skapar en ApiFactory, och därmed en databas,
-// en gång för alla tester i klassen.
-public class DatabaseSeedTests : IClassFixture<ApiFactory>
+// Klassen hör till samlingen "Api" och delar därför ApiFactory, och därmed databasen,
+// med de andra testklasserna i samlingen. Se ApiCollection.
+[Collection(ApiCollection.Name)]
+public class DatabaseSeedTests
 {
     private readonly ApiFactory _factory;
 

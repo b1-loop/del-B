@@ -24,8 +24,9 @@ public static class DatabaseInitializer
         // Det är samma sak som kommandot "dotnet ef database update".
         await db.Database.MigrateAsync();
 
-        // Fyller databasen med testdata om den är tom.
+        // Fyller databasen med testdata om den är tom. Här läses klockan, en enda gång,
+        // och tiden skickas vidare, så att seedern själv aldrig behöver fråga vad klockan är.
         var seeder = scope.ServiceProvider.GetRequiredService<DatabaseSeeder>();
-        await seeder.SeedAsync(testPassword);
+        await seeder.SeedAsync(testPassword, DateTime.UtcNow);
     }
 }

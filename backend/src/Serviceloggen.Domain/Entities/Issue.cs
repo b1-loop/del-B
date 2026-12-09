@@ -48,6 +48,11 @@ public class Issue
     // Ett stängt problem är arkiverat: det syns inte bland de öppna men finns kvar (KF-4).
     public DateTime? ClosedAt { get; private set; }
 
+    // Sant om samma kategori och plats har loggats tidigare inom 30 dagar (KF-6).
+    // Återkommande problem visas först i listan (US-1.4) och räknas i mätvärde 1.
+    // Ett nytt problem är inte återkommande förrän någon har sagt det med MarkAsRecurring().
+    public bool IsRecurring { get; private set; }
+
     // Historiken som en privat lista. Bara klassens egna metoder kan lägga till i den.
     private readonly List<IssueEvent> _events = new();
 
@@ -94,6 +99,15 @@ public class Issue
 
         // Historiken börjar med händelsen "Skapad", så att det syns vem som loggade och när.
         _events.Add(new IssueEvent(createdById, IssueEventType.Created, IssueStatus.Open, comment: null, createdAt));
+    }
+
+    // Markerar problemet som återkommande (KF-6).
+    // Om det är återkommande avgörs utanför den här klassen, eftersom det kräver en sökning
+    // bland tidigare problem i databasen, och domänen känner inte till någon databas.
+    // Det finns medvetet ingen metod som tar bort markeringen: att felet har funnits förut slutar inte vara sant.
+    public void MarkAsRecurring()
+    {
+        IsRecurring = true;
     }
 
     // Lägger till en kommentar i historiken, t.ex. "tekniker kallad" (US-1.5).

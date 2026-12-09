@@ -1,0 +1,196 @@
+/* Grundutseendet för hela appen. Värdena kommer från prototypen i Del A (docs/05-design/prototyp.html).
+   Filen innehåller bara det som är gemensamt: färger, typsnitt och hur vanliga element ser ut.
+   Det som hör till en viss vy läggs i en egen fil bredvid den vyn. */
+
+/* CSS-variabler: namn på färger och typsnitt. Resten av appen skriver var(--accent) i stället för
+   färgkoden, så att en färg bara behöver ändras här och mörkt läge bara är en andra uppsättning värden. */
+:root {
+  --bg: #eef2f3; /* sidans bakgrund */
+  --surface: #ffffff; /* kort och paneler */
+  --sunk: #e3e9eb; /* nedsänkta ytor, t.ex. inmatningsfält */
+  --fg: #13232b; /* vanlig text */
+  --muted: #5a6d75; /* mindre viktig text */
+  --line: #cdd7db; /* kantlinjer */
+  --accent: #0d5c6e; /* knappar och länkar */
+  --accent-fg: #ffffff; /* text på accentfärgen */
+  --buoy: #e8a317; /* markering vid tangentbordsfokus */
+  --red: #c0392b; /* status Öppen, och felmeddelanden */
+  --amber: #b7791f; /* status Kan inte åtgärdas ombord */
+  --green: #2f855a; /* status Åtgärdad */
+
+  --display: 'Space Grotesk', system-ui, sans-serif; /* rubriker */
+  --body: 'IBM Plex Sans', system-ui, sans-serif; /* löpande text */
+  --mono: 'IBM Plex Mono', ui-monospace, monospace; /* små etiketter och tider */
+}
+
+/* Mörkt läge: gäller när telefonen eller datorn är inställd på mörkt tema.
+   Bara värdena byts. Alla regler längre ner är desamma. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d171b;
+    --surface: #16242a;
+    --sunk: #0f1c21;
+    --fg: #e4ecee;
+    --muted: #93a6ad;
+    --line: #2a3c43;
+    --accent: #4fb3c8;
+    --accent-fg: #06222a;
+    --buoy: #f0b43c;
+    --red: #ef6a5a;
+    --amber: #e0a43a;
+    --green: #5cc08a;
+    /* Talar om för webbläsaren att även rullningslister och inbyggda fält ska vara mörka. */
+    color-scheme: dark;
+  }
+}
+
+/* Gör att bredden på ett element räknas inklusive kant och luft. Det gör layouten lättare att räkna på. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--body);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+h1,
+h2 {
+  font-family: var(--display);
+  line-height: 1.2;
+  margin: 0;
+}
+
+/* Appens ram: en smal kolumn mitt på skärmen. I mobilen fyller den hela bredden,
+   på en dator blir den lika smal som en telefon, eftersom appen är byggd för mobilen (KF-2). */
+.app {
+  max-width: 480px;
+  min-height: 100vh;
+  margin: 0 auto;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+}
+
+/* Sidhuvudet med appens namn och en mindre rad under. */
+.bar {
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.bar h1 {
+  font-size: 1.05rem;
+}
+
+.bar small {
+  display: block;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+/* Ytan under sidhuvudet där varje vy lägger sitt innehåll, uppifrån och ner med luft emellan. */
+.screen {
+  flex: 1;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Liten rubrik i versaler ovanför en grupp, t.ex. "ÖPPNA PROBLEM (3)". */
+.sec {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+/* Formulär: etiketten ligger ovanför sitt fält. */
+label {
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--muted);
+  display: grid;
+  gap: 4px;
+}
+
+input,
+select,
+textarea {
+  font: inherit;
+  color: var(--fg);
+  background: var(--sunk);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 10px;
+  width: 100%;
+}
+
+/* En tydlig ram runt fältet man står i, så att appen går att använda med tangentbord. */
+input:focus,
+select:focus,
+textarea:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+/* Knappar. "ghost" är den mindre viktiga varianten, utan fylld bakgrund. */
+.btn {
+  font: inherit;
+  font-weight: 600;
+  border-radius: 10px;
+  padding: 11px 14px;
+  cursor: pointer;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.btn.ghost {
+  background: transparent;
+  color: var(--accent);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--buoy);
+  outline-offset: 2px;
+}
+
+/* En knapp som inte går att trycka på, t.ex. medan ett anrop pågår. */
+.btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* Felruta, t.ex. "Fel anställningsnummer eller lösenord". Röd text och kant, och en svagt röd bakgrund
+   som räknas ut från den röda färgen, så att den fungerar i både ljust och mörkt läge. */
+.error {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+  border: 1px solid var(--red);
+  border-radius: 8px;
+  padding: 9px 10px;
+  font-weight: 500;
+}
+
+/* En mindre förklarande rad inuti felrutan. */
+.error small {
+  display: block;
+  margin-top: 4px;
+  font-weight: 400;
+  color: var(--fg);
+}
+
+/* Laddningstexten som visas medan appen väntar på API:t. */
+.loading {
+  margin: 0;
+  color: var(--muted);
+}

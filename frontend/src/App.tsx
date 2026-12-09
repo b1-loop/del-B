@@ -1,0 +1,47 @@
+import { Navigate, Route, Routes } from 'react-router'
+import { roleLabels } from './api/auth.ts'
+import { useAuth } from './auth/AuthContext.ts'
+import { GuestOnly } from './auth/GuestOnly.tsx'
+import { RequireAuth } from './auth/RequireAuth.tsx'
+import { HomePage } from './pages/HomePage.tsx'
+import { LoginPage } from './pages/LoginPage.tsx'
+
+// App är appens yttersta komponent. Den ritar sidhuvudet, som är detsamma på alla sidor,
+// och bestämmer vilken vy som hör till vilken adress.
+function App() {
+  const { state } = useAuth()
+
+  return (
+    <div className="app">
+      {/* Sidhuvudet från prototypen: appens namn, och under det vem som är inloggad. */}
+      <header className="bar">
+        <h1>Serviceloggen</h1>
+        <small>
+          {state.status === 'loggedIn'
+            ? `${state.user.name} · ${roleLabels[state.user.role]}`
+            : 'Service- och komfortproblem ombord och i hamn'}
+        </small>
+      </header>
+
+      {/* Routes jämför adressen i webbläsaren med varje Route och ritar den som stämmer.
+          En Route utan "path" är en vakt: den ritas först och avgör om vyerna inuti får visas. */}
+      <Routes>
+        {/* Bara för den som inte är inloggad. */}
+        <Route element={<GuestOnly />}>
+          <Route path="/login" element={<LoginPage />} />
+        </Route>
+
+        {/* Kräver inloggning. Nya skyddade vyer läggs till här. */}
+        <Route element={<RequireAuth />}>
+          <Route path="/" element={<HomePage />} />
+        </Route>
+
+        {/* Alla andra adresser skickas till startsidan, som i sin tur skickar utloggade till inloggningen. */}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </div>
+  )
+}
+
+// "export default" gör komponenten tillgänglig för andra filer. main.tsx importerar den.
+export default App

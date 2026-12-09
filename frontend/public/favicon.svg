@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- Egen enkel flikikon i appens färger: en gul boj på petrolblå botten. Ingen logotyp. -->
+  <rect width="32" height="32" rx="7" fill="#0d5c6e" />
+  <circle cx="16" cy="16" r="7" fill="none" stroke="#e8a317" stroke-width="4" />
+</svg>

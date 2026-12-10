@@ -1,0 +1,55 @@
+using Serviceloggen.Application.Abstractions;
+using Serviceloggen.Application.Auth;
+using Serviceloggen.Application.Exceptions;
+using Serviceloggen.Domain.Enums;
+
+namespace Serviceloggen.Application.Workplaces;
+
+// Regeln för vem som får se en arbetsplats och dess problem, enligt behörighetsmatrisen i Del A.
+// Den ligger i en egen klass för att alla användningsfall ska ställa frågan på samma sätt.
+// Stod regeln på flera ställen skulle de förr eller senare börja skilja sig åt.
+public class WorkplaceAccess
+{
+    // Samma text oavsett varför det blev nej, så att svaret inte avslöjar om arbetsplatsen finns.
+    private const string NotAllowed = "Du har inte behörighet att se den här arbetsplatsen.";
+
+    private readonly IWorkplaceRepository _workplaces;
+
+    public WorkplaceAccess(IWorkplaceRepository workplaces)
+    {
+        _workplaces = workplaces;
+    }
+
+    // Kastar ForbiddenException om användaren inte får se arbetsplatsen (US-5.2, MB-3).
+    // Användningsfallen anropar den här först av allt. Blir det nej hämtas ingenting ur databasen.
+    public async Task EnsureCanViewAsync(CurrentUser user, int workplaceId)
+    {
+        if (!await CanViewAsync(user, workplaceId))
+        {
+            throw new ForbiddenException(NotAllowed);
+        }
+    }
+
+    // Avgör om användaren får se arbetsplatsen.
+    // "switch" väljer en rad efter rollen. Understrecket sist fångar allt som inte nämns ovanför,
+    // så en roll som läggs till senare nekas tills någon uttryckligen har släppt in den.
+    // Metoden är "async" eftersom ruttansvarigs gren frågar databasen.
+    public async Task<bool> CanViewAsync(CurrentUser user, int workplaceId)
+    {
+        return user.Role switch
+        {
+            // Personal och skiftledare ser bara sin egen arbetsplats (KF-3).
+            // Saknar användaren arbetsplats är WorkplaceId null, och null är aldrig lika med ett tal.
+            // Arbetsplatsen står i token, så här behövs ingen fråga till databasen.
+            UserRole.Staff or UserRole.ShiftLeader => user.WorkplaceId == workplaceId,
+
+            // Ruttansvarig ser arbetsplatserna på de rutter hen ansvarar för (US-5.2).
+            // Rutterna står inte i token utan slås upp vid varje anrop, så att en ändring gäller direkt.
+            // Det krävs alltså både rollen och en koppling i databasen.
+            UserRole.RouteManager => await _workplaces.IsOnRouteManagedByAsync(workplaceId, user.Id),
+
+            // Admin lägger in användare och avgångar men ser inga problem.
+            _ => false
+        };
+    }
+}

@@ -124,6 +124,8 @@ public class IssueRepositoryTests
     private static async Task<int> GetWorkplaceIdAsync(AsyncServiceScope scope, WorkplaceType type)
     {
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        return await db.Workplaces.Where(workplace => workplace.Type == type).Select(workplace => workplace.Id).SingleAsync();
+        // Arbetsplatsen slås upp på sitt namn i seed-datan. Andra testklasser kan ha lagt till fler fartyg.
+        var name = type == WorkplaceType.Ship ? "M/S Nordvåg" : "Terminal Göteborg";
+        return await db.Workplaces.Where(workplace => workplace.Name == name).Select(workplace => workplace.Id).SingleAsync();
     }
 }

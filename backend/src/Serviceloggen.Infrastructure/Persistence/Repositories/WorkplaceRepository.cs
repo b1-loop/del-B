@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Serviceloggen.Application.Abstractions;
 using Serviceloggen.Application.Workplaces;
+using Serviceloggen.Domain.Enums;
 
 namespace Serviceloggen.Infrastructure.Persistence.Repositories;
 
@@ -46,5 +47,43 @@ public class WorkplaceRepository : IWorkplaceRepository
             .FirstOrDefaultAsync();
 
         return new WorkplaceOverview(workplace.Id, workplace.Name, workplace.Type, workplace.RouteName, ongoingDeparture);
+    }
+
+    // Svarar på om arbetsplatsen ligger på en rutt som användaren ansvarar för (US-5.2).
+    // Arbetsplatsen kopplas ihop med raderna i RouteManagers som har samma rutt.
+    // Finns det minst en sådan rad för den här användaren är svaret ja.
+    public async Task<bool> IsOnRouteManagedByAsync(int workplaceId, int userId)
+    {
+        var matches =
+            from workplace in _db.Workplaces
+            join routeManager in _db.RouteManagers on workplace.RouteId equals routeManager.RouteId
+            where workplace.Id == workplaceId && routeManager.UserId == userId
+            select workplace.Id;
+
+        // AnyAsync frågar bara "finns det någon rad?". Databasen kan sluta leta vid första träffen.
+        return await matches.AnyAsync();
+    }
+
+    // Hämtar arbetsplatserna på de rutter som användaren ansvarar för (US-5.2).
+    // Samma koppling som i metoden ovanför, men här lämnas arbetsplatserna tillbaka i stället för ett ja eller nej.
+    public async Task<IReadOnlyList<WorkplaceSummary>> GetManagedByAsync(int userId)
+    {
+        var query =
+            from workplace in _db.Workplaces
+            join route in _db.Routes on workplace.RouteId equals route.Id
+            join routeManager in _db.RouteManagers on route.Id equals routeManager.RouteId
+            where routeManager.UserId == userId
+            // Typen sparas som text i databasen, och "Ship" kommer före "Terminal" i bokstavsordning.
+            orderby route.Name, workplace.Type, workplace.Name
+            select new WorkplaceSummary(
+                workplace.Id,
+                workplace.Name,
+                workplace.Type,
+                route.Name,
+                // En fråga inuti frågan: räkna de öppna problemen på just den här arbetsplatsen.
+                // Databasen gör det för varje rad i samma SQL-fråga, så det blir inget extra anrop per arbetsplats.
+                _db.Issues.Count(issue => issue.WorkplaceId == workplace.Id && issue.Status == IssueStatus.Open));
+
+        return await query.ToListAsync();
     }
 }

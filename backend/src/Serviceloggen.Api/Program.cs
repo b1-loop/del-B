@@ -49,6 +49,7 @@ builder.Services.AddInfrastructure(connectionString, jwtSettings);
 // Registrerar användningsfallen från Application. Scoped, alltså en per HTTP-anrop,
 // eftersom LoginService använder IUserRepository som också är scoped.
 builder.Services.AddScoped<LoginService>();
+builder.Services.AddScoped<WorkplaceAccess>();
 builder.Services.AddScoped<IssueService>();
 builder.Services.AddScoped<WorkplaceService>();
 

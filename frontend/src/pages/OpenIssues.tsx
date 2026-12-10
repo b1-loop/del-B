@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ApiError } from '../api/client.ts'
-import { getMyWorkplace, getOpenIssues } from '../api/workplaces.ts'
+import { getOpenIssues, getWorkplace } from '../api/workplaces.ts'
 import type { OpenIssue, WorkplaceOverview } from '../api/workplaces.ts'
 import { useAuth } from '../auth/AuthContext.ts'
 import { ErrorMessage } from '../components/ErrorMessage.tsx'
@@ -11,11 +11,14 @@ import { formatDate, formatTime, formatWhen } from '../utils/time.ts'
 // en gammal lista och ett felmeddelande samtidigt. Listan finns bara i läget "ready".
 type ViewState =
   | { status: 'loading' }
-  | { status: 'error'; message: string }
+  // "canRetry" säger om det är någon mening med att försöka igen. Det är det inte när API:t har nekat åtkomst.
+  | { status: 'error'; message: string; canRetry: boolean }
   | { status: 'ready'; workplace: WorkplaceOverview; issues: OpenIssue[] }
 
-// Startvyn för personal och skiftledare: de öppna problemen på min arbetsplats (US-1.4, wireframe V2).
-// "workplaceId" är användarens egen arbetsplats och skickas in av HomePage.
+// De öppna problemen på en arbetsplats (US-1.4, wireframe V2).
+// För personal och skiftledare är det startvyn, med deras egen arbetsplats. Ruttansvarig öppnar samma vy
+// för en arbetsplats på sin rutt (US-5.2). "workplaceId" skickas in av sidan som visar vyn.
+// Vyn frågar inte vilken roll som tittar. Får användaren inte se arbetsplatsen svarar API:t 403, och felet visas.
 export function OpenIssues({ workplaceId }: { workplaceId: number }) {
   const { logout } = useAuth()
   const [state, setState] = useState<ViewState>({ status: 'loading' })
@@ -30,7 +33,7 @@ export function OpenIssues({ workplaceId }: { workplaceId: number }) {
 
     // Promise.all skickar båda anropen samtidigt och väntar tills båda har svarat.
     // Det går fortare än att vänta på det ena innan det andra skickas. Går ett av dem fel hamnar vi i catch.
-    Promise.all([getMyWorkplace(), getOpenIssues(workplaceId)])
+    Promise.all([getWorkplace(workplaceId), getOpenIssues(workplaceId)])
       .then(([workplace, issues]) => {
         if (!cancelled) setState({ status: 'ready', workplace, issues })
       })
@@ -45,7 +48,11 @@ export function OpenIssues({ workplaceId }: { workplaceId: number }) {
 
         // Alla andra fel visas med texten från API:t, t.ex. att servern inte går att nå.
         const message = caught instanceof ApiError ? caught.message : 'Något gick fel. Försök igen om en stund.'
-        setState({ status: 'error', message })
+
+        // 403 betyder att användaren inte får se arbetsplatsen. Svaret blir detsamma hur många gånger man frågar,
+        // så då visas ingen "Försök igen". Vid andra fel (t.ex. att servern inte svarar) kan ett nytt försök hjälpa.
+        const canRetry = !(caught instanceof ApiError && caught.status === 403)
+        setState({ status: 'error', message, canRetry })
       })
 
     // Städfunktionen: React anropar den när vyn försvinner eller effekten körs om.
@@ -64,7 +71,8 @@ export function OpenIssues({ workplaceId }: { workplaceId: number }) {
   }
 
   if (state.status === 'error') {
-    return <ErrorMessage message={state.message} onRetry={retry} />
+    // ErrorMessage ritar bara knappen om den får en funktion. "undefined" betyder "ingen knapp".
+    return <ErrorMessage message={state.message} onRetry={state.canRetry ? retry : undefined} />
   }
 
   // Härifrån vet TypeScript att läget är "ready", så workplace och issues finns.

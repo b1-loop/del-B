@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Serviceloggen.Api.Auth;
 using Serviceloggen.Application.Issues;
+using Serviceloggen.Application.Workplaces;
 
 namespace Serviceloggen.Api.Controllers;
 
@@ -13,10 +14,26 @@ namespace Serviceloggen.Api.Controllers;
 public class WorkplacesController : ControllerBase
 {
     private readonly IssueService _issueService;
+    private readonly WorkplaceService _workplaceService;
 
-    public WorkplacesController(IssueService issueService)
+    public WorkplacesController(IssueService issueService, WorkplaceService workplaceService)
     {
         _issueService = issueService;
+        _workplaceService = workplaceService;
+    }
+
+    // GET /api/workplaces/{id}
+    // Svarar 200 med arbetsplatsens namn, typ och rutt och, för ett fartyg, den pågående avgången.
+    // Det är rubriken i vyn med öppna problem, för alla som får se arbetsplatsen:
+    // personal och skiftledare sin egen, ruttansvarig alla på sina rutter (US-5.2).
+    // Svarar 403 för alla andra arbetsplatser (MB-3) och 401 utan giltig token.
+    [HttpGet("{id:int}")]
+    public async Task<IActionResult> GetWorkplace(int id)
+    {
+        // Controllern läser klockan och skickar tiden vidare, så att WorkplaceService går att testa med en fast tid.
+        var overview = await _workplaceService.GetWorkplaceAsync(User.ToCurrentUser(), id, DateTime.UtcNow);
+
+        return Ok(overview);
     }
 
     // GET /api/workplaces/{id}/issues

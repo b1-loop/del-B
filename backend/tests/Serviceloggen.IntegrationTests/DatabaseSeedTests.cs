@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Serviceloggen.Domain.Enums;
 using Serviceloggen.Infrastructure.Persistence;
+using Serviceloggen.Infrastructure.Persistence.Seeding;
 
 namespace Serviceloggen.IntegrationTests;
 
@@ -29,8 +30,11 @@ public class DatabaseSeedTests
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
         // Så: grunddatan finns.
-        Assert.Equal(1, await db.Routes.CountAsync());
-        Assert.Equal(2, await db.Workplaces.CountAsync());
+        // Seed-datan slås upp på namn och räknas inte som "alla rader": databasen delas med andra testklasser,
+        // och några av dem lägger till egna rutter, arbetsplatser och konton.
+        var routeId = await db.Routes.Where(route => route.Name == "Göteborg–Kiel").Select(route => route.Id).SingleAsync();
+        var seedWorkplaceIds = await db.Workplaces.Where(workplace => workplace.RouteId == routeId).Select(workplace => workplace.Id).ToListAsync();
+        Assert.Equal(2, seedWorkplaceIds.Count);
         Assert.Equal(7, await db.Categories.CountAsync());
 
         // Användarna kontrolleras på sina anställningsnummer, inte på antalet rader.
@@ -38,13 +42,18 @@ public class DatabaseSeedTests
         var seedNumbers = new[] { "1001", "1002", "1003", "2001", "2002", "2003", "3001", "9001" };
         Assert.Equal(8, await db.Users.CountAsync(user => seedNumbers.Contains(user.EmployeeNumber)));
 
-        Assert.Equal(7, await db.Issues.CountAsync());
+        Assert.Equal(7, await db.Issues.CountAsync(issue => seedWorkplaceIds.Contains(issue.WorkplaceId)));
 
         // Så: exakt ett exempelproblem är återkommande, det öppna i hytt 7312 (KF-6).
         // Markeringen har alltså klarat vägen till databasen och tillbaka.
-        var recurring = await db.Issues.SingleAsync(issue => issue.IsRecurring);
+        var recurring = await db.Issues.SingleAsync(issue => issue.IsRecurring && seedWorkplaceIds.Contains(issue.WorkplaceId));
         Assert.Equal("Hytt 7312", recurring.Location);
         Assert.Equal(IssueStatus.Open, recurring.Status);
+
+        // Så: den ruttansvariga Sara är kopplad till rutten Göteborg–Kiel, och bara en gång (US-5.2).
+        var saraId = await db.Users.Where(user => user.EmployeeNumber == "3001").Select(user => user.Id).SingleAsync();
+        var saraRouteId = await db.RouteManagers.Where(rm => rm.UserId == saraId).Select(rm => rm.RouteId).SingleAsync();
+        Assert.Equal("Göteborg–Kiel", await db.Routes.Where(route => route.Id == saraRouteId).Select(route => route.Name).SingleAsync());
 
         // Så: det finns ingen kategori för säkerhet (KF-9).
         Assert.False(await db.Categories.AnyAsync(category => category.Name == "Säkerhet"));
@@ -67,6 +76,25 @@ public class DatabaseSeedTests
 
         Assert.Equal(2, ongoingShifts.Count);
         Assert.Equal(2, ongoingShifts.Select(shift => shift.WorkplaceId).Distinct().Count());
+    }
+
+    // Seedern körs vid varje start av API:t. En andra körning ska inte lägga till något som redan finns:
+    // varken en andra koppling mellan Sara och rutten eller nya exempelproblem.
+    [Fact]
+    public async Task SeedAgain_AlreadySeededDatabase_AddsNoDuplicates()
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var seeder = scope.ServiceProvider.GetRequiredService<DatabaseSeeder>();
+        var routeManagersBefore = await db.RouteManagers.CountAsync();
+        var routesBefore = await db.Routes.CountAsync();
+
+        // När: seedern körs en gång till, som vid en omstart.
+        await seeder.SeedAsync(ApiFactory.TestPassword, DateTime.UtcNow);
+
+        // Så: antalet kopplingar och rutter är oförändrat.
+        Assert.Equal(routeManagersBefore, await db.RouteManagers.CountAsync());
+        Assert.Equal(routesBefore, await db.Routes.CountAsync());
     }
 
     [Fact]

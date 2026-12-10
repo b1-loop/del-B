@@ -5,22 +5,33 @@ import { GuestOnly } from './auth/GuestOnly.tsx'
 import { RequireAuth } from './auth/RequireAuth.tsx'
 import { HomePage } from './pages/HomePage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
+import { WorkplacePage } from './pages/WorkplacePage.tsx'
 
 // App är appens yttersta komponent. Den ritar sidhuvudet, som är detsamma på alla sidor,
 // och bestämmer vilken vy som hör till vilken adress.
 function App() {
-  const { state } = useAuth()
+  const { state, logout } = useAuth()
 
   return (
     <div className="app">
       {/* Sidhuvudet från prototypen: appens namn, och under det vem som är inloggad. */}
       <header className="bar">
-        <h1>Serviceloggen</h1>
-        <small>
-          {state.status === 'loggedIn'
-            ? `${state.user.name} · ${roleLabels[state.user.role]}`
-            : 'Service- och komfortproblem ombord och i hamn'}
-        </small>
+        <div>
+          <h1>Serviceloggen</h1>
+          <small>
+            {state.status === 'loggedIn'
+              ? `${state.user.name} · ${roleLabels[state.user.role]}`
+              : 'Service- och komfortproblem ombord och i hamn'}
+          </small>
+        </div>
+
+        {/* Utloggningen ligger i sidhuvudet, så att den finns på alla sidor och inte bara på startsidan.
+            Den visas bara för den som är inloggad. */}
+        {state.status === 'loggedIn' && (
+          <button className="btn ghost small" type="button" onClick={logout}>
+            Logga ut
+          </button>
+        )}
       </header>
 
       {/* Routes jämför adressen i webbläsaren med varje Route och ritar den som stämmer.
@@ -34,6 +45,8 @@ function App() {
         {/* Kräver inloggning. Nya skyddade vyer läggs till här. */}
         <Route element={<RequireAuth />}>
           <Route path="/" element={<HomePage />} />
+          {/* ":id" är en parameter: /arbetsplatser/2 ger sidan värdet 2. */}
+          <Route path="/arbetsplatser/:id" element={<WorkplacePage />} />
         </Route>
 
         {/* Alla andra adresser skickas till startsidan, som i sin tur skickar utloggade till inloggningen. */}

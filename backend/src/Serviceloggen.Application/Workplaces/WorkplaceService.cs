@@ -9,10 +9,28 @@ namespace Serviceloggen.Application.Workplaces;
 public class WorkplaceService
 {
     private readonly IWorkplaceRepository _workplaces;
+    private readonly WorkplaceAccess _access;
 
-    public WorkplaceService(IWorkplaceRepository workplaces)
+    public WorkplaceService(IWorkplaceRepository workplaces, WorkplaceAccess access)
     {
         _workplaces = workplaces;
+        _access = access;
+    }
+
+    // Hämtar översikten för en arbetsplats som användaren får se: namn, typ, rutt och pågående avgång.
+    // Personal och skiftledare får sin egen, ruttansvarig alla på sina rutter (US-5.2).
+    // Kastar ForbiddenException för alla andra arbetsplatser, även sådana som inte finns (MB-3).
+    public async Task<WorkplaceOverview> GetWorkplaceAsync(CurrentUser user, int workplaceId, DateTime utcNow)
+    {
+        // Samma kontroll som för arbetsplatsens problem, och den kommer först.
+        await _access.EnsureCanViewAsync(user, workplaceId);
+
+        var overview = await _workplaces.GetOverviewAsync(workplaceId, utcNow);
+
+        // Kontrollen ovanför gick igenom, så arbetsplatsen ska finnas. Gör den inte det är det ett fel i datan,
+        // t.ex. en token som pekar på en arbetsplats som har försvunnit. Det blir 500 och en rad i loggen.
+        return overview
+            ?? throw new InvalidOperationException($"Arbetsplatsen {workplaceId} gick inte att läsa för användaren {user.Id}.");
     }
 
     // Hämtar den inloggade användarens egen arbetsplats och dess pågående avgång (US-5.1, US-1.4).
@@ -38,5 +56,20 @@ public class WorkplaceService
         // som felhanteringen gör om till 500 och skriver i loggen.
         return overview
             ?? throw new InvalidOperationException($"Arbetsplatsen {user.WorkplaceId} som användaren {user.Id} hör till finns inte.");
+    }
+
+    // Hämtar arbetsplatserna på den inloggade ruttansvarigas rutter (US-5.2, andra kriteriet).
+    // Även här finns ingen parameter för vems rutter det gäller. De slås upp på användarens eget id,
+    // så det går inte att fråga efter någon annans.
+    public async Task<IReadOnlyList<WorkplaceSummary>> GetManagedWorkplacesAsync(CurrentUser user)
+    {
+        // Bara ruttansvarig har rutter (behörighetsmatrisen). Personal och skiftledare har en arbetsplats
+        // och använder GetMyWorkplaceAsync i stället. Admin ser inga problem alls.
+        if (user.Role != UserRole.RouteManager)
+        {
+            throw new ForbiddenException("Bara ruttansvariga har rutter att visa.");
+        }
+
+        return await _workplaces.GetManagedByAsync(user.Id);
     }
 }

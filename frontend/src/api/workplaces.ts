@@ -14,7 +14,7 @@ export type OngoingDeparture = {
   arrivesAt: string
 }
 
-// Svaret från GET /api/me/workplace: det som rubriken i startvyn visar.
+// Svaret från GET /api/workplaces/{id}: det som rubriken i vyn med öppna problem visar.
 export type WorkplaceOverview = {
   id: number
   name: string
@@ -35,10 +35,27 @@ export type OpenIssue = {
   isRecurring: boolean
 }
 
-// Hämtar den inloggade användarens arbetsplats. Adressen har inget id: API:t läser arbetsplatsen ur token.
-// Ger 403 (ett ApiError) för roller utan arbetsplats.
-export function getMyWorkplace(): Promise<WorkplaceOverview> {
-  return api<WorkplaceOverview>('/me/workplace')
+// En rad i ruttansvarigs lista över arbetsplatser, från GET /api/me/workplaces.
+// Speglar backendens WorkplaceSummary.
+export type WorkplaceSummary = {
+  id: number
+  name: string
+  type: WorkplaceType
+  routeName: string
+  openIssueCount: number
+}
+
+// Hämtar översikten för en arbetsplats: namn, typ, rutt och pågående avgång.
+// Ger 403 (ett ApiError) om användaren inte får se arbetsplatsen. Det är API:t som avgör det:
+// personal och skiftledare får sin egen, ruttansvarig alla på sina rutter.
+export function getWorkplace(workplaceId: number): Promise<WorkplaceOverview> {
+  return api<WorkplaceOverview>(`/workplaces/${workplaceId}`)
+}
+
+// Hämtar arbetsplatserna på den inloggade ruttansvarigas rutter. Adressen har inget id:
+// API:t slår upp rutterna utifrån vem som är inloggad. Ger 403 (ett ApiError) för andra roller.
+export function getManagedWorkplaces(): Promise<WorkplaceSummary[]> {
+  return api<WorkplaceSummary[]>('/me/workplaces')
 }
 
 // Hämtar de öppna problemen på en arbetsplats. API:t har redan sorterat dem: återkommande först, sedan äldst först.

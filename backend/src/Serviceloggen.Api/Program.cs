@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using FluentValidation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
@@ -52,6 +53,11 @@ builder.Services.AddScoped<LoginService>();
 builder.Services.AddScoped<WorkplaceAccess>();
 builder.Services.AddScoped<IssueService>();
 builder.Services.AddScoped<WorkplaceService>();
+
+// Validatorn för formuläret "Logga problem". Den som ber om kontraktet IValidator<LogIssueRequest>
+// får vår LogIssueRequestValidator. Vi har en enda validator, så den registreras för hand här
+// i stället för med ett tilläggspaket som letar upp alla validatorer automatiskt.
+builder.Services.AddScoped<IValidator<LogIssueRequest>, LogIssueRequestValidator>();
 
 // Autentisering: talar om hur API:t tar reda på vem som anropar. "JwtBearer" betyder att token
 // skickas i rubriken "Authorization: Bearer <token>" i varje anrop.

@@ -30,6 +30,29 @@ public class WorkplaceAccess
         }
     }
 
+    // Texten när någon försöker logga eller ändra något utan att få det.
+    private const string NotAllowedToChange = "Du har inte behörighet att logga eller ändra problem på den här arbetsplatsen.";
+
+    // Kastar ForbiddenException om användaren inte får logga eller ändra problem på arbetsplatsen (MB-3, US-5.2).
+    // Regeln är snävare än den för att se: bara personal och skiftledare, och bara på sin egen arbetsplats.
+    // Ruttansvarig får läsa på sina rutter men inte ändra något, och admin får ingetdera.
+    // Metoden frågar aldrig databasen. Både rollen och arbetsplatsen står i token.
+    public void EnsureCanChange(CurrentUser user, int workplaceId)
+    {
+        if (!CanChange(user, workplaceId))
+        {
+            throw new ForbiddenException(NotAllowedToChange);
+        }
+    }
+
+    // Avgör om användaren får logga eller ändra problem på arbetsplatsen.
+    // "is ... or ..." frågar om rollen är en av de uppräknade. Alla andra roller, även sådana som läggs till senare, nekas.
+    // Saknar användaren arbetsplats är WorkplaceId null, och null är aldrig lika med ett tal.
+    public bool CanChange(CurrentUser user, int workplaceId)
+    {
+        return (user.Role is UserRole.Staff or UserRole.ShiftLeader) && user.WorkplaceId == workplaceId;
+    }
+
     // Avgör om användaren får se arbetsplatsen.
     // "switch" väljer en rad efter rollen. Understrecket sist fångar allt som inte nämns ovanför,
     // så en roll som läggs till senare nekas tills någon uttryckligen har släppt in den.

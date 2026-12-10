@@ -1,7 +1,10 @@
+using FluentValidation;
 using Serviceloggen.Application.Abstractions;
 using Serviceloggen.Application.Auth;
 using Serviceloggen.Application.Exceptions;
 using Serviceloggen.Application.Workplaces;
+using Serviceloggen.Domain.Entities;
+using Serviceloggen.Domain.Exceptions;
 
 namespace Serviceloggen.Application.Issues;
 
@@ -12,13 +15,74 @@ public class IssueService
 {
     private readonly IIssueRepository _issues;
     private readonly WorkplaceAccess _access;
+    private readonly IWorkplaceRepository _workplaces;
+    private readonly ICategoryRepository _categories;
+    private readonly IValidator<LogIssueRequest> _logIssueValidator;
 
     // Det klassen behöver kommer in genom konstruktorn (dependency injection):
-    // kontraktet för att hämta problem, och regeln för vem som får se en arbetsplats.
-    public IssueService(IIssueRepository issues, WorkplaceAccess access)
+    // kontrakten för problem, arbetsplatser och kategorier, regeln för vem som får se och ändra,
+    // och validatorn för formuläret "Logga problem". IValidator<T> är FluentValidations kontrakt för en validator.
+    public IssueService(
+        IIssueRepository issues,
+        WorkplaceAccess access,
+        IWorkplaceRepository workplaces,
+        ICategoryRepository categories,
+        IValidator<LogIssueRequest> logIssueValidator)
     {
         _issues = issues;
         _access = access;
+        _workplaces = workplaces;
+        _categories = categories;
+        _logIssueValidator = logIssueValidator;
+    }
+
+    // Loggar ett nytt problem på en arbetsplats (US-1.1, US-1.7) och svarar med problemets id.
+    // Ordningen på stegen är viktig: behörigheten avgörs först, och ingenting sparas förrän allt har gått igenom.
+    // "utcNow" skickas in i stället för att läsas från klockan här, så att metoden går att testa med en fast tid.
+    public async Task<int> LogIssueAsync(CurrentUser user, int workplaceId, LogIssueRequest request, DateTime utcNow)
+    {
+        // 1. Får användaren logga här? Bara personal och skiftledare på sin egen arbetsplats (MB-3).
+        //    Ruttansvarig och admin nekas, även med ett i övrigt korrekt anrop (US-5.2).
+        _access.EnsureCanChange(user, workplaceId);
+
+        // 2. Är anropet komplett? ValidateAndThrowAsync kör alla regler och kastar ValidationException
+        //    med hela listan av fel om något saknas (US-1.1, andra kriteriet).
+        await _logIssueValidator.ValidateAndThrowAsync(request);
+
+        // Efter valideringen finns värdena. Utropstecknen talar om det för kompilatorn, som inte kan veta det själv.
+        var categoryId = request.CategoryId!.Value;
+
+        // 3. Finns kategorin? Ett påhittat id i anropet ska ge ett begripligt fel och inte ett databasfel.
+        if (!await _categories.ExistsAsync(categoryId))
+        {
+            throw new DomainException("Välj en kategori som finns i listan.");
+        }
+
+        // 4. Pågår en avgång på arbetsplatsen just nu? Då kopplas problemet till den (US-1.1).
+        //    En terminal har aldrig någon avgång, och ett fartyg i hamn har ingen pågående.
+        //    Då sparas problemet utan avgång (US-1.7). Problemet hör ändå alltid till arbetsplatsen (KF-3).
+        var workplace = await _workplaces.GetOverviewAsync(workplaceId, utcNow);
+        if (workplace is null)
+        {
+            // Kan bara hända om token pekar på en arbetsplats som inte finns. Det är ett fel i datan, inte hos användaren.
+            throw new InvalidOperationException($"Arbetsplats {workplaceId} finns i token men inte i databasen.");
+        }
+
+        // 5. Skapa problemet. Konstruktorn sätter status Öppen och lägger till händelsen "Skapad".
+        //    Vem som loggar kommer från token och tiden från servern, aldrig från anropet.
+        var issue = new Issue(
+            workplaceId,
+            workplace.OngoingDeparture?.Id,
+            categoryId,
+            createdById: user.Id,
+            request.Location!,
+            request.Description!,
+            utcNow);
+
+        await _issues.AddAsync(issue);
+
+        // Databasen har nu delat ut ett id, som den som anropade behöver för att kunna visa problemet.
+        return issue.Id;
     }
 
     // Hämtar de öppna problemen på en arbetsplats (US-1.4).

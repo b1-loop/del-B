@@ -1,7 +1,11 @@
 # docker-compose.yml beskriver vilka containrar som behövs för att köra Serviceloggen lokalt.
-# Just nu finns bara databasen. API:t och frontenden läggs till senare.
-# Starta med:  docker compose up -d
-# Stoppa med:  docker compose down
+# Det är tre: databasen (db), API:t (api) och frontend (web).
+#
+# Starta allt:            docker compose up --build -d     (appen finns sedan på http://localhost:8080)
+# Starta bara databasen:  docker compose up -d db          (när API:t körs med "dotnet run" under utveckling)
+# Stoppa:                 docker compose down
+#
+# Värden som skrivs ${...} hämtas från filen .env, som inte ligger i Git. Se .env.example.
 
 # En "service" är en container som compose startar och håller reda på.
 services:
@@ -37,6 +41,41 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # API:t (.NET). Nås inte direkt från datorn, bara genom "web" nedan, precis som i drift.
+  api:
+    # Bygger imagen från backend/Dockerfile i stället för att hämta en färdig.
+    build: ./backend
+    container_name: serviceloggen-api
+
+    # Startar först när databasens hälsokontroll är godkänd.
+    # API:t kör migreringar direkt vid start och hade annars kraschat mot en databas som inte är redo.
+    depends_on:
+      db:
+        condition: service_healthy
+
+    # Inställningar som API:t läser som miljövariabler. Två understreck motsvarar kolon:
+    # ConnectionStrings__Default är samma inställning som "ConnectionStrings:Default" i user secrets.
+    # Hemligheterna står inte här. De hämtas från .env.
+    environment:
+      # "Host=db": inne i compose-nätverket heter databasen som sin tjänst, och porten är containerns egen (5432).
+      ConnectionStrings__Default: Host=db;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
+      # ":?" gör att compose vägrar starta, med den här texten, om värdet saknas i .env.
+      Jwt__Key: ${JWT_KEY:?Lägg till JWT_KEY i filen .env, se .env.example}
+      Seed__TestPassword: ${SEED_TEST_PASSWORD:?Lägg till SEED_TEST_PASSWORD i filen .env, se .env.example}
+
+  # Frontend: nginx som delar ut appen och skickar /api vidare till tjänsten "api".
+  web:
+    build: ./frontend
+    container_name: serviceloggen-web
+
+    # nginx slår upp adressen "api" när den startar, så API:ts container måste finnas då.
+    depends_on:
+      - api
+
+    # Appen nås på http://localhost:8080 (port 80 i containern). Bara från din egen dator.
+    ports:
+      - "127.0.0.1:8080:80"
 
 # Volymerna som används ovan. Docker skapar och sköter dem.
 volumes:

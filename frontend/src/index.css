@@ -467,3 +467,10 @@ a.card:focus-visible {
   outline: 2px solid var(--buoy);
   outline-offset: 2px;
 }
+
+/* En länk inne i en dämpad textrad, t.ex. "Öppna Överlämning". Den får sidans accentfärg
+   i stället för webbläsarens blå. */
+.empty a {
+  color: var(--accent);
+  font-weight: 600;
+}

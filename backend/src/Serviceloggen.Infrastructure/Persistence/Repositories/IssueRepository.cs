@@ -75,6 +75,73 @@ public class IssueRepository : IIssueRepository
         return await query.ToListAsync();
     }
 
+    // Söker bland de stängda problemen på en arbetsplats, senast stängda först (US-3.3).
+    // Frågan byggs i steg: först grunden, sedan ett villkor till för perioden och ett för varje sökord.
+    // Ingenting skickas till databasen förrän ToListAsync anropas längst ner, och då som en enda SQL-fråga.
+    public async Task<IReadOnlyList<ClosedIssueItem>> SearchClosedAsync(int workplaceId, IReadOnlyList<string> words, DateTime? closedFromUtc, int limit)
+    {
+        // Grunden: arbetsplatsens problem som inte är öppna, med kategorin och den som stängde.
+        // "new { ... }" håller ihop de tre raderna medan fler villkor läggs till.
+        var query =
+            from issue in _db.Issues
+            join category in _db.Categories on issue.CategoryId equals category.Id
+            join closedBy in _db.Users on issue.ClosedById equals closedBy.Id
+            where issue.WorkplaceId == workplaceId && issue.Status != IssueStatus.Open
+            select new { issue, category, closedBy };
+
+        // Perioden: bara problem som stängdes vid eller efter tiden. Utan tid gäller ingen gräns ("Allt").
+        if (closedFromUtc is not null)
+        {
+            query = query.Where(row => row.issue.ClosedAt >= closedFromUtc);
+        }
+
+        // Varje sökord ger ett villkor till: ordet ska finnas i platsen eller i kategorins namn.
+        // ILIKE är PostgreSQL:s jämförelse utan hänsyn till stora och små bokstäver, och % betyder "vad som helst".
+        // "%7312%" matchar alltså alla texter som innehåller 7312.
+        foreach (var word in words)
+        {
+            var pattern = $"%{EscapeLike(word)}%";
+
+            query = query.Where(row =>
+                EF.Functions.ILike(row.issue.Location, pattern, LikeEscape)
+                || EF.Functions.ILike(row.category.Name, pattern, LikeEscape));
+        }
+
+        // Sökordet skickas som en parameter och klistras aldrig in i SQL-texten.
+        // Det går därför inte att smyga in egen SQL genom sökfältet.
+        return await query
+            // Senast stängda först, och id som andra nyckel så att ordningen är bestämd även vid samma tid.
+            .OrderByDescending(row => row.issue.ClosedAt)
+            .ThenByDescending(row => row.issue.Id)
+            // Take blir LIMIT i SQL: databasen lämnar högst så här många rader.
+            .Take(limit)
+            .Select(row => new ClosedIssueItem(
+                row.issue.Id,
+                row.issue.Location,
+                row.category.Name,
+                row.issue.Status,
+                // Utropstecknet: ett stängt problem har alltid en stängningstid, fast kolumnen tillåter null.
+                row.issue.ClosedAt!.Value,
+                row.closedBy.Name,
+                // Stängningskommentaren står i historiken, på händelsen "Closed". Ett problem stängs bara en gång.
+                row.issue.Events
+                    .Where(issueEvent => issueEvent.Type == IssueEventType.Closed)
+                    .Select(issueEvent => issueEvent.Comment)
+                    .FirstOrDefault() ?? string.Empty))
+            .ToListAsync();
+    }
+
+    // Tecknet som i ett ILIKE-mönster betyder "nästa tecken är ett vanligt tecken".
+    private const string LikeEscape = "\\";
+
+    // I ett ILIKE-mönster betyder % "vad som helst" och _ "ett tecken, vilket som helst".
+    // Den som söker på "50%" menar procenttecknet. Därför får de tecknen, och escape-tecknet självt,
+    // ett escape-tecken framför sig, så att de jämförs som de står.
+    private static string EscapeLike(string word)
+    {
+        return word.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+    }
+
     // Hämtar ett problem med sin historik (wireframe V4). Svarar null om problemet inte finns.
     // Det görs med två frågor: först problemet självt, sedan dess händelser.
     // En enda fråga hade gett en rad per händelse, med problemets uppgifter upprepade på varje rad.

@@ -127,6 +127,37 @@ public class IssueService
         return await _issues.GetOpenByWorkplaceAsync(workplaceId);
     }
 
+    // Högsta antalet träffar i en sökning i arkivet. Utan tak hade en tom sökning med perioden "Allt"
+    // hämtat hela arkivet på en gång. "public" så att API:t och testerna kan läsa värdet.
+    public const int MaxSearchResults = 50;
+
+    // Längsta tillåtna söktext. Samma som den längsta platsen: en längre sökning kan aldrig ge en träff på plats.
+    public const int MaxSearchLength = Issue.MaxLocationLength;
+
+    // Söker bland de stängda problemen på en arbetsplats (US-3.3, KF-4).
+    // "query" är det användaren skrev i sökfältet, och "closedFromUtc" är periodens början (null = allt).
+    // Kastar ForbiddenException om användaren inte får se arbetsplatsen. Regeln är densamma som för listan
+    // över öppna problem: personal och skiftledare sin egen arbetsplats, ruttansvarig sina rutter (US-5.2, MB-3).
+    public async Task<IReadOnlyList<ClosedIssueItem>> SearchClosedIssuesAsync(CurrentUser user, int workplaceId, string? query, DateTime? closedFromUtc)
+    {
+        // Kontrollen kommer först. Blir det nej ställs aldrig någon fråga till arkivet.
+        await _access.EnsureCanViewAsync(user, workplaceId);
+
+        // "??" ger en tom text om ingen söktext skickades med. Trim tar bort mellanslag i början och slutet.
+        var text = (query ?? string.Empty).Trim();
+        if (text.Length > MaxSearchLength)
+        {
+            throw new DomainException($"Sökningen får vara högst {MaxSearchLength} tecken.");
+        }
+
+        // Delar söktexten i ord vid mellanslag, tabbar och radbrytningar. Tomma bitar tas bort,
+        // så att "hytt  7312" med två mellanslag blir samma två ord som "hytt 7312".
+        // En tom söktext ger en tom lista, och då visas allt som stängdes under perioden.
+        var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+
+        return await _issues.SearchClosedAsync(workplaceId, words, closedFromUtc, MaxSearchResults);
+    }
+
     // Samma text oavsett om problemet saknas eller hör till en annan arbetsplats,
     // så att svaret inte avslöjar vilka problem som finns (MB-3, beslut 35).
     private const string IssueNotAllowed = "Du har inte behörighet att se det här problemet.";

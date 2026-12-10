@@ -703,6 +703,135 @@ public class IssueServiceTests
         Assert.Empty(_issues.OpenInCategoryRequests);
     }
 
+    // ---- Söka i arkivet (US-3.3, KF-4) ----
+
+    // En träff som låtsasrepositoryt lämnar tillbaka: hytt 7312, åtgärdad av Anton för tolv dagar sedan.
+    private static readonly ClosedIssueItem ClosedCabin7312 =
+        new(70, "Hytt 7312", "Hytt", IssueStatus.Resolved, Now.AddDays(-12), "Anton", "Bytte låscylinder.");
+
+    // US-3.3, första kriteriet, och behörighetsmatrisen: personal och skiftledare söker på sin egen arbetsplats
+    // och får träffarna med status och vad som gjordes.
+    [Theory]
+    [InlineData(UserRole.Staff)]
+    [InlineData(UserRole.ShiftLeader)]
+    public async Task SearchClosed_OwnWorkplace_ReturnsTheHitsWithStatusAndClosingComment(UserRole role)
+    {
+        _issues.SearchResult.Add(ClosedCabin7312);
+        var user = new CurrentUser(Id: 7, role, WorkplaceId: ShipId);
+
+        var hits = await _service.SearchClosedIssuesAsync(user, ShipId, "hytt 7312", closedFromUtc: null);
+
+        var hit = Assert.Single(hits);
+        Assert.Equal(IssueStatus.Resolved, hit.Status);
+        Assert.Equal("Bytte låscylinder.", hit.ClosingComment);
+    }
+
+    // Behörighetsmatrisen: ruttansvarig söker i arkivet för arbetsplatser på sin egen rutt.
+    [Fact]
+    public async Task SearchClosed_RouteManagerOnOwnRoute_IsAllowed()
+    {
+        _workplaces.AddManagedWorkplace(ShipId, SaraId);
+        var sara = new CurrentUser(SaraId, UserRole.RouteManager, WorkplaceId: null);
+
+        await _service.SearchClosedIssuesAsync(sara, ShipId, "", closedFromUtc: null);
+
+        Assert.Single(_issues.SearchRequests);
+    }
+
+    // US-5.2 och MB-3: den som inte får se arbetsplatsen nekas, och ingen sökning görs. Det gäller personal och
+    // skiftledare från terminalen, en ruttansvarig utan koppling till rutten, och admin.
+    [Theory]
+    [InlineData(UserRole.Staff, TerminalId)]
+    [InlineData(UserRole.ShiftLeader, TerminalId)]
+    [InlineData(UserRole.RouteManager, null)]
+    [InlineData(UserRole.Admin, null)]
+    public async Task SearchClosed_UserWhoMayNotSeeTheWorkplace_ThrowsForbiddenWithoutSearching(UserRole role, int? workplaceId)
+    {
+        _issues.SearchResult.Add(ClosedCabin7312);
+        var user = new CurrentUser(Id: 7, role, workplaceId);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.SearchClosedIssuesAsync(user, ShipId, "hytt 7312", closedFromUtc: null));
+
+        Assert.Empty(_issues.SearchRequests);
+    }
+
+    // Söktexten delas i ord. Extra mellanslag och tabbar ger inga tomma ord, så "hytt  7312" blir samma två ord som "hytt 7312".
+    [Theory]
+    [InlineData("hytt 7312")]
+    [InlineData("  hytt   7312  ")]
+    [InlineData("hytt\t7312")]
+    public async Task SearchClosed_QueryIsSplitIntoWordsWithoutEmptyOnes(string query)
+    {
+        await _service.SearchClosedIssuesAsync(IdaOnShip, ShipId, query, closedFromUtc: null);
+
+        Assert.Equal(new[] { "hytt", "7312" }, Assert.Single(_issues.SearchRequests).Words);
+    }
+
+    // Ett tomt sökfält är tillåtet och ger en sökning utan ord, alltså allt som stängdes under perioden.
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)]
+    public async Task SearchClosed_EmptyQuery_SearchesWithoutWords(string? query)
+    {
+        await _service.SearchClosedIssuesAsync(IdaOnShip, ShipId, query, closedFromUtc: null);
+
+        Assert.Empty(Assert.Single(_issues.SearchRequests).Words);
+    }
+
+    // Sökningen görs på arbetsplatsen i anropet, med periodens början oförändrad och med taket på 50 träffar.
+    [Fact]
+    public async Task SearchClosed_PassesWorkplacePeriodAndLimitToTheRepository()
+    {
+        var from = Now.AddYears(-1);
+
+        await _service.SearchClosedIssuesAsync(IdaOnShip, ShipId, "hytt", from);
+
+        var request = Assert.Single(_issues.SearchRequests);
+        Assert.Equal(ShipId, request.WorkplaceId);
+        Assert.Equal(from, request.ClosedFromUtc);
+        Assert.Equal(50, request.Limit);
+    }
+
+    // Perioden "Allt": utan början skickas null vidare, och då gäller ingen gräns.
+    [Fact]
+    public async Task SearchClosed_NoPeriod_PassesNullToTheRepository()
+    {
+        await _service.SearchClosedIssuesAsync(IdaOnShip, ShipId, "hytt", closedFromUtc: null);
+
+        Assert.Null(Assert.Single(_issues.SearchRequests).ClosedFromUtc);
+    }
+
+    // En söktext på 100 tecken går bra, 101 nekas med ett svenskt meddelande, och då görs ingen sökning.
+    [Theory]
+    [InlineData(100, true)]
+    [InlineData(101, false)]
+    public async Task SearchClosed_QueryLength_IsLimitedToOneHundredCharacters(int length, bool expectedAllowed)
+    {
+        var query = new string('a', length);
+
+        if (expectedAllowed)
+        {
+            await _service.SearchClosedIssuesAsync(IdaOnShip, ShipId, query, closedFromUtc: null);
+            Assert.Single(_issues.SearchRequests);
+        }
+        else
+        {
+            var exception = await Assert.ThrowsAsync<DomainException>(() => _service.SearchClosedIssuesAsync(IdaOnShip, ShipId, query, closedFromUtc: null));
+            Assert.Equal("Sökningen får vara högst 100 tecken.", exception.Message);
+            Assert.Empty(_issues.SearchRequests);
+        }
+    }
+
+    // Behörigheten avgörs före allt annat: den som inte får se arbetsplatsen får 403 även med en för lång söktext.
+    [Fact]
+    public async Task SearchClosed_ForbiddenUserWithTooLongQuery_GetsForbiddenNotDomainException()
+    {
+        var admin = new CurrentUser(Id: 99, UserRole.Admin, WorkplaceId: null);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.SearchClosedIssuesAsync(admin, ShipId, new string('a', 500), closedFromUtc: null));
+    }
+
     // ---- Kommentera ett problem (US-1.5, MB-3) ----
 
     private const int OpenShipIssueId = 300;
@@ -1129,6 +1258,19 @@ public class IssueServiceTests
                 .ToList();
 
             return Task.FromResult(result);
+        }
+
+        // Träffarna som sökningen i arkivet lämnar tillbaka (US-3.3). Vad som matchar bestäms här av testet.
+        // Den riktiga sökningen ligger i frågan mot databasen och bevisas av integrationstesterna.
+        public List<ClosedIssueItem> SearchResult { get; } = new();
+
+        // Varje sökning skrivs upp, så att ett test kan visa vad som skickades vidare, eller att ingen sökning gjordes.
+        public List<(int WorkplaceId, IReadOnlyList<string> Words, DateTime? ClosedFromUtc, int Limit)> SearchRequests { get; } = new();
+
+        public Task<IReadOnlyList<ClosedIssueItem>> SearchClosedAsync(int workplaceId, IReadOnlyList<string> words, DateTime? closedFromUtc, int limit)
+        {
+            SearchRequests.Add((workplaceId, words, closedFromUtc, limit));
+            return Task.FromResult<IReadOnlyList<ClosedIssueItem>>(SearchResult);
         }
 
         // Öppna problem som testerna har lagt in för dubblettvarningen (US-1.3), med arbetsplats och kategori.

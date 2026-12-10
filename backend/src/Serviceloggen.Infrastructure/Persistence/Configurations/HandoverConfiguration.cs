@@ -15,6 +15,13 @@ public class HandoverConfiguration : IEntityTypeConfiguration<Handover>
             .IsRequired()
             .HasMaxLength(Handover.MaxCommentLength);
 
+        // AcknowledgedAt är en samtidighetsmarkör. När en kvittering sparas lägger EF Core till villkoret
+        // "och bara om kolumnen fortfarande har värdet den hade när överlämningen hämtades", alltså tom.
+        // Har någon annan hunnit kvittera under tiden ändras ingen rad, och EF Core kastar
+        // DbUpdateConcurrencyException. Den första kvitteringen kan därför aldrig skrivas över.
+        builder.Property(handover => handover.AcknowledgedAt)
+            .IsConcurrencyToken();
+
         // IsAcknowledged räknas ut från AcknowledgedAt och ska inte bli en egen kolumn.
         builder.Ignore(handover => handover.IsAcknowledged);
 

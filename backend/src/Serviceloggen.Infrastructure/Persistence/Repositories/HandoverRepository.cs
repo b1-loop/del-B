@@ -51,39 +51,64 @@ public class HandoverRepository : IHandoverRepository
     // Hämtar överlämningarna som väntar på att användaren ska kvittera dem, äldst först (US-2.2).
     public async Task<IReadOnlyList<HandoverDetails>> GetPendingForAsync(int userId, int? workplaceId)
     {
-        var pending =
-            from handover in _db.Handovers
-            // Skiftet som lämnade över behövs för att veta vilken arbetsplats överlämningen hör till.
-            join fromShift in _db.Shifts on handover.FromShiftId equals fromShift.Id
-            where
-                // Bara okvitterade. En kvitterad överlämning väntar inte på någon.
-                handover.AcknowledgedAt == null
-                // Aldrig ens egen: kvitteringen ska visa att någon annan har tagit emot informationen.
-                && handover.HandedOverById != userId
-                && (handover.ToShiftId == null
-                    // Inget mottagande skift: överlämningen visas för skiftledarna på arbetsplatsen (UC-3, felflöde 5a).
-                    // Har användaren ingen arbetsplats är workplaceId null, och då stämmer jämförelsen aldrig.
-                    ? fromShift.WorkplaceId == workplaceId
-                    // Annars bara för den som är skiftledare på det mottagande skiftet.
-                    : _db.Shifts.Any(toShift => toShift.Id == handover.ToShiftId && toShift.ShiftLeaderId == userId))
+        var pending = AddressedTo(userId, workplaceId)
+            // Bara okvitterade. En kvitterad överlämning väntar inte på någon.
+            .Where(handover => handover.AcknowledgedAt == null)
             // Äldst först, så att den som har väntat längst hamnar överst. Id avgör om två har exakt samma tid.
-            orderby handover.HandedOverAt, handover.Id
-            select handover;
+            .OrderBy(handover => handover.HandedOverAt)
+            .ThenBy(handover => handover.Id);
 
         return await ToDetailsAsync(pending);
     }
 
-    // De här två metoderna skrivs i nästa steg. Tills dess kastar de ett fel, så att ingen kan tro att de fungerar.
-    public Task<Handover?> GetAddressedToAsync(int handoverId, int userId, int? workplaceId)
+    // Hämtar en överlämning som entitet, för att kunna kvittera den, men bara om den är riktad till användaren.
+    // Här används inte AsNoTracking: EF Core ska komma ihåg hur överlämningen såg ut när den hämtades,
+    // så att kvitteringen kan sparas och jämföras med det.
+    // En kvitterad överlämning hämtas också. Det är entiteten som säger nej till en andra kvittering,
+    // och då får användaren veta varför i stället för ett allmänt "inte behörig".
+    public async Task<Handover?> GetAddressedToAsync(int handoverId, int userId, int? workplaceId)
     {
-        throw new NotImplementedException();
+        return await AddressedTo(userId, workplaceId)
+            .SingleOrDefaultAsync(handover => handover.Id == handoverId);
     }
 
-    public Task SaveChangesAsync()
+    // Skickar ändringarna på de hämtade överlämningarna till databasen.
+    // Om någon annan har kvitterat samma överlämning sedan den hämtades stoppar samtidighetsmarkören
+    // på AcknowledgedAt ändringen, och ingenting sparas. EF Cores eget fel får inte läcka in i Application,
+    // så det görs om till samma DomainException som entiteten ger vid en andra kvittering.
+    public async Task SaveChangesAsync()
     {
-        throw new NotImplementedException();
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new DomainException(Handover.AlreadyAcknowledged);
+        }
     }
 
+    // Regeln för vilka överlämningar som är riktade till en användare. Den står på ett enda ställe
+    // och används både av listan över väntande överlämningar och av kvitteringen, så att listan aldrig
+    // kan visa något som sedan inte går att kvittera, eller tvärtom.
+    // Metoden lämnar tillbaka en fråga som inte har körts än. Den som anropar bygger vidare på den.
+    private IQueryable<Handover> AddressedTo(int userId, int? workplaceId)
+    {
+        return
+            from handover in _db.Handovers
+            // Skiftet som lämnade över behövs för att veta vilken arbetsplats överlämningen hör till.
+            join fromShift in _db.Shifts on handover.FromShiftId equals fromShift.Id
+            where
+                // Aldrig ens egen: kvitteringen ska visa att någon annan har tagit emot informationen.
+                handover.HandedOverById != userId
+                && (handover.ToShiftId == null
+                    // Inget mottagande skift: överlämningen är till skiftledarna på arbetsplatsen (UC-3, felflöde 5a).
+                    // Har användaren ingen arbetsplats är workplaceId null, och då stämmer jämförelsen aldrig.
+                    ? fromShift.WorkplaceId == workplaceId
+                    // Annars bara till den som är skiftledare på det mottagande skiftet.
+                    : _db.Shifts.Any(toShift => toShift.Id == handover.ToShiftId && toShift.ShiftLeaderId == userId))
+            select handover;
+    }
     // Gör om ett urval av överlämningar till läsmodellen HandoverDetails, i urvalets ordning.
     // Metoden är gemensam för alla frågor som visar överlämningar, så att de ser likadana ut.
     // "IQueryable" är en fråga som inte har körts än. Den som anropar bestämmer vilka överlämningar och i vilken

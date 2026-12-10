@@ -31,4 +31,18 @@ public class HandoversController : ControllerBase
 
         return Ok(pending);
     }
+
+    // POST /api/handovers/{id}/acknowledge
+    // Kvitterar en överlämning: sparar att jag har läst den, och när (US-2.2).
+    // Anropet har inget innehåll. Vem som kvitterar kommer från token och tiden från serverns klocka.
+    // Svarar 204 när kvitteringen är sparad.
+    // Svarar 403 om överlämningen inte är riktad till mig, eller inte finns.
+    // Svarar 400 om den redan är kvitterad. Svarar 401 utan giltig token.
+    [HttpPost("{id:int}/acknowledge")]
+    public async Task<IActionResult> Acknowledge(int id)
+    {
+        await _handoverService.AcknowledgeAsync(User.ToCurrentUser(), id, DateTime.UtcNow);
+
+        return NoContent();
+    }
 }

@@ -216,7 +216,10 @@ public class NothingIsDeletedTests : IAsyncLifetime
         {
             categoryId,
             location,
-            description = "Testbeskrivning."
+            description = "Testbeskrivning.",
+            // Flera tester loggar samma plats, och det här testet handlar inte om dubblettvarningen (US-1.3).
+            // Därför svarar hjälpmetoden "Spara ändå" i förväg. Varningen testas i DuplicateIssueTests.
+            confirmDuplicate = true
         });
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);

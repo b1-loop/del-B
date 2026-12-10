@@ -33,6 +33,12 @@ public class ApiExceptionHandler : IExceptionHandler
             return await WriteValidationProblemAsync(httpContext, validationException);
         }
 
+        // Dubblettvarningen får också ett eget svar, eftersom den bär med sig det befintliga problemet.
+        if (exception is DuplicateIssueException duplicateException)
+        {
+            return await WriteDuplicateProblemAsync(httpContext, duplicateException);
+        }
+
         // Väljer statuskod, rubrik och text efter vilken sorts fel det är.
         // De tre första är fel som vi själva har kastat med en text som är skriven för användaren.
         var (status, title, detail) = exception switch
@@ -67,6 +73,27 @@ public class ApiExceptionHandler : IExceptionHandler
             HttpContext = httpContext,
             ProblemDetails = new ProblemDetails { Status = status, Title = title, Detail = detail }
         });
+    }
+
+    // Svarar 409 när samma problem redan är öppet på arbetsplatsen (US-1.3). Ingenting har sparats.
+    // 409 Conflict betyder att anropet i sig var riktigt, men krockar med något som redan finns.
+    // Svaret är ett vanligt ProblemDetails med ett extra fält, "existingIssue", där det befintliga problemet står.
+    // Appen visar det och låter användaren välja "Kommentera befintligt" eller "Spara ändå".
+    private async ValueTask<bool> WriteDuplicateProblemAsync(HttpContext httpContext, DuplicateIssueException exception)
+    {
+        httpContext.Response.StatusCode = StatusCodes.Status409Conflict;
+
+        var problem = new ProblemDetails
+        {
+            Status = StatusCodes.Status409Conflict,
+            Title = "Problemet är redan loggat",
+            Detail = exception.Message
+        };
+
+        // Extensions är ProblemDetails plats för egna fält. De skrivs ut bredvid status, title och detail.
+        problem.Extensions["existingIssue"] = exception.ExistingIssue;
+
+        return await _problemDetails.TryWriteAsync(new ProblemDetailsContext { HttpContext = httpContext, ProblemDetails = problem });
     }
 
     // Svarar 400 när det som skickades in inte gick igenom valideringen (US-1.1, andra kriteriet).

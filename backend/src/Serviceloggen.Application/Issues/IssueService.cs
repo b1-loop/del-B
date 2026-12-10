@@ -184,7 +184,25 @@ public class IssueService
             throw new ForbiddenException(IssueNotAllowed);
         }
 
-        return issue;
+        // Ett problem som inte är återkommande har loggats en gång, och då behövs ingen fråga till databasen.
+        if (!issue.IsRecurring)
+        {
+            return issue;
+        }
+
+        // US-3.1, tredje kriteriet: hur många gånger har samma kategori och plats loggats?
+        // Fönstret är detsamma som när problemet märktes: 30 dagar bakåt från när det loggades (KF-6).
+        // Den övre gränsen är problemets egen tid, så det räknar med sig självt men inte det som loggades senare.
+        // Frågan ställs först här, efter behörighetskontrollen, så att den som nekas inte orsakar något arbete.
+        var from = issue.CreatedAt.AddDays(-Issue.RecurrenceWindowDays);
+        var locations = await _issues.GetLocationsLoggedBetweenAsync(issue.WorkplaceId, issue.CategoryId, from, issue.CreatedAt);
+
+        // Domänen avgör vad som är samma plats: "hytt  7312" och "Hytt 7312" räknas som en.
+        var ownLocation = Issue.NormalizeLocation(issue.Location);
+        var timesLogged = locations.Count(location => Issue.NormalizeLocation(location) == ownLocation);
+
+        // "with" gör en kopia av läsmodellen där bara TimesLogged är utbytt. En record ändras aldrig på plats.
+        return issue with { TimesLogged = timesLogged };
     }
 
     // Samma text oavsett om problemet saknas eller hör till en annan arbetsplats (MB-3, beslut 35).

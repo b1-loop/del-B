@@ -15,6 +15,8 @@ public record IssueDetails(
     string WorkplaceName,
     // Var problemet finns, t.ex. "Hytt 7312".
     string Location,
+    // Kategorins id. Behövs för att räkna hur många gånger samma kategori och plats har loggats (US-3.1).
+    int CategoryId,
     // Kategorins namn, t.ex. "Hytt".
     string CategoryName,
     // Beskrivningen som den som loggade skrev.
@@ -31,7 +33,12 @@ public record IssueDetails(
     // så att API:t kan se om någon annan har ändrat problemet under tiden (US-1.6, fjärde kriteriet).
     int Version,
     // Historiken, äldst först: först "loggade", sedan kommentarer och till sist en eventuell stängning.
-    IReadOnlyList<IssueHistoryItem> History);
+    IReadOnlyList<IssueHistoryItem> History,
+    // Hur många gånger samma kategori och plats har loggats på arbetsplatsen under de 30 dagarna
+    // fram till att det här problemet loggades, det här problemet inräknat (US-3.1, KF-6).
+    // Värdet sparas inte i databasen. IssueService räknar fram det för återkommande problem.
+    // "= 1" är ett förvalt värde: ett problem som inte är återkommande har loggats en gång, sig självt.
+    int TimesLogged = 1);
 
 // En rad i historiken: vem som gjorde vad och när, t.ex. "19:40 Ida: tekniker kallad".
 public record IssueHistoryItem(

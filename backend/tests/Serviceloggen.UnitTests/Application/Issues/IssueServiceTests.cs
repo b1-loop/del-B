@@ -190,16 +190,98 @@ public class IssueServiceTests
     }
 
     // Hjälpmetod: bygger ett problem med en rad i historiken. Bara id, arbetsplats och plats spelar roll i testerna.
-    private static IssueDetails CreateDetails(int id, int workplaceId, string workplaceName, string location)
+    private static IssueDetails CreateDetails(int id, int workplaceId, string workplaceName, string location, bool isRecurring = false)
     {
-        var loggedAt = new DateTime(2026, 12, 9, 18, 10, 0, DateTimeKind.Utc);
+        var loggedAt = DetailsLoggedAt;
         var history = new List<IssueHistoryItem>
         {
             new(IssueEventType.Created, IssueStatus.Open, Comment: null, "Ida", loggedAt),
         };
 
-        return new IssueDetails(id, workplaceId, workplaceName, location, "Hytt", "Beskrivning", IssueStatus.Open,
-            IsRecurring: false, "Ida", loggedAt, Version: 1, history);
+        return new IssueDetails(id, workplaceId, workplaceName, location, CabinCategoryId, "Hytt", "Beskrivning", IssueStatus.Open,
+            isRecurring, "Ida", loggedAt, Version: 1, history);
+    }
+
+    // När problemen som CreateDetails bygger loggades.
+    private static readonly DateTime DetailsLoggedAt = new(2026, 12, 9, 18, 10, 0, DateTimeKind.Utc);
+
+    // ---- Hur många gånger ett återkommande problem har loggats (US-3.1, tredje kriteriet) ----
+
+    // Hjälpmetod: lägger in ett återkommande problem i hytt 7312 på fartyget, och raden i databasen som är problemet självt.
+    private void AddRecurringShipIssue()
+    {
+        _issues.AddDetails(CreateDetails(ShipIssueId, ShipId, "M/S Nordvåg", "Hytt 7312", isRecurring: true));
+        _issues.AddEarlier(ShipId, CabinCategoryId, "Hytt 7312", DetailsLoggedAt);
+    }
+
+    // Två tidigare problem på samma plats inom 30 dagar, plus problemet självt, ger "3 gånger".
+    // Det ena är skrivet med små bokstäver och två mellanslag, och räknas ändå som samma plats.
+    [Fact]
+    public async Task GetIssue_RecurringIssue_CountsItselfAndEarlierIssuesAtTheSameLocation()
+    {
+        AddRecurringShipIssue();
+        _issues.AddEarlier(ShipId, CabinCategoryId, "hytt  7312", DetailsLoggedAt.AddDays(-12));
+        _issues.AddEarlier(ShipId, CabinCategoryId, "Hytt 7312", DetailsLoggedAt.AddDays(-25));
+
+        var issue = await _service.GetIssueAsync(IdaOnShip, ShipIssueId);
+
+        Assert.Equal(3, issue.TimesLogged);
+    }
+
+    // Andra hytter i samma kategori räknas inte, och inte heller samma plats i en annan kategori eller på en annan arbetsplats.
+    [Fact]
+    public async Task GetIssue_RecurringIssue_DoesNotCountOtherLocationsCategoriesOrWorkplaces()
+    {
+        AddRecurringShipIssue();
+        _issues.AddEarlier(ShipId, CabinCategoryId, "Hytt 7312", DetailsLoggedAt.AddDays(-3));
+        _issues.AddEarlier(ShipId, CabinCategoryId, "Hytt 7313", DetailsLoggedAt.AddDays(-3));
+        _issues.AddEarlier(ShipId, CabinCategoryId + 1, "Hytt 7312", DetailsLoggedAt.AddDays(-3));
+        _issues.AddEarlier(TerminalId, CabinCategoryId, "Hytt 7312", DetailsLoggedAt.AddDays(-3));
+
+        var issue = await _service.GetIssueAsync(IdaOnShip, ShipIssueId);
+
+        Assert.Equal(2, issue.TimesLogged);
+    }
+
+    // Fönstret är 30 dagar bakåt från när problemet loggades. Exakt 30 dagar räknas, 31 dagar gör det inte.
+    // Det som loggades senare räknas inte heller: talet säger hur läget var när det här problemet kom.
+    [Fact]
+    public async Task GetIssue_RecurringIssue_CountsOnlyTheThirtyDaysBeforeItWasLogged()
+    {
+        AddRecurringShipIssue();
+        _issues.AddEarlier(ShipId, CabinCategoryId, "Hytt 7312", DetailsLoggedAt.AddDays(-30));
+        _issues.AddEarlier(ShipId, CabinCategoryId, "Hytt 7312", DetailsLoggedAt.AddDays(-31));
+        _issues.AddEarlier(ShipId, CabinCategoryId, "Hytt 7312", DetailsLoggedAt.AddMinutes(1));
+
+        var issue = await _service.GetIssueAsync(IdaOnShip, ShipIssueId);
+
+        Assert.Equal(2, issue.TimesLogged);
+        var request = Assert.Single(_issues.BetweenRequests);
+        Assert.Equal((ShipId, CabinCategoryId, DetailsLoggedAt.AddDays(-30), DetailsLoggedAt), request);
+    }
+
+    // Ett problem som inte är återkommande har loggats en gång, och ingen fråga om tidigare platser ställs.
+    [Fact]
+    public async Task GetIssue_IssueThatIsNotRecurring_HasBeenLoggedOnceAndAsksNothing()
+    {
+        AddOneIssuePerWorkplace();
+
+        var issue = await _service.GetIssueAsync(IdaOnShip, ShipIssueId);
+
+        Assert.Equal(1, issue.TimesLogged);
+        Assert.Empty(_issues.BetweenRequests);
+    }
+
+    // MB-3: den som inte får se problemet nekas innan antalet räknas. Ingen fråga om tidigare platser ställs.
+    [Fact]
+    public async Task GetIssue_RecurringIssueOnOtherWorkplace_ThrowsBeforeCounting()
+    {
+        AddRecurringShipIssue();
+        var terminalStaff = new CurrentUser(Id: 9, UserRole.Staff, WorkplaceId: TerminalId);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetIssueAsync(terminalStaff, ShipIssueId));
+
+        Assert.Empty(_issues.BetweenRequests);
     }
 
     // Personal och skiftledare får läsa ett problem på sin egen arbetsplats, med historiken.
@@ -1254,6 +1336,22 @@ public class IssueServiceTests
 
             IReadOnlyList<string> result = _earlier
                 .Where(row => row.WorkplaceId == workplaceId && row.CategoryId == categoryId && row.CreatedAt >= sinceUtc)
+                .Select(row => row.Location)
+                .ToList();
+
+            return Task.FromResult(result);
+        }
+
+        // Varje fråga om platser mellan två tidpunkter skrivs upp här, med gränserna som skickades in.
+        public List<(int WorkplaceId, int CategoryId, DateTime FromUtc, DateTime ToUtc)> BetweenRequests { get; } = new();
+
+        // Använder samma inlagda problem som metoden ovan, med en övre gräns också. Båda gränserna är inräknade.
+        public Task<IReadOnlyList<string>> GetLocationsLoggedBetweenAsync(int workplaceId, int categoryId, DateTime fromUtc, DateTime toUtc)
+        {
+            BetweenRequests.Add((workplaceId, categoryId, fromUtc, toUtc));
+
+            IReadOnlyList<string> result = _earlier
+                .Where(row => row.WorkplaceId == workplaceId && row.CategoryId == categoryId && row.CreatedAt >= fromUtc && row.CreatedAt <= toUtc)
                 .Select(row => row.Location)
                 .ToList();
 

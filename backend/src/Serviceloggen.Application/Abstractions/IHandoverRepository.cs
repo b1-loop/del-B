@@ -21,4 +21,15 @@ public interface IHandoverRepository
     // användarens arbetsplats (UC-3, felflöde 5a).
     // "workplaceId" är användarens arbetsplats. Metoden kontrollerar inte rollen. Det gör användningsfallet.
     Task<IReadOnlyList<HandoverDetails>> GetPendingForAsync(int userId, int? workplaceId);
+
+    // Hämtar en överlämning som entitet, för att kunna kvittera den (US-2.2), men bara om den är riktad
+    // till användaren. Regeln är densamma som i GetPendingForAsync, utom att kvitteringen inte spelar någon roll:
+    // överlämningen är inte användarens egen, och går antingen till ett skift som användaren är skiftledare för
+    // eller saknar mottagande skift och hör till användarens arbetsplats.
+    // Svaret är null både när överlämningen inte finns och när den inte är riktad till användaren.
+    // Den som anropar ska inte kunna se skillnaden.
+    Task<Handover?> GetAddressedToAsync(int handoverId, int userId, int? workplaceId);
+
+    // Skickar ändringarna på de hämtade överlämningarna till databasen, i en transaktion.
+    Task SaveChangesAsync();
 }

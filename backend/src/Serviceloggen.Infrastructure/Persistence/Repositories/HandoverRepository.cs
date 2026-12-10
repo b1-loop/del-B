@@ -73,6 +73,17 @@ public class HandoverRepository : IHandoverRepository
         return await ToDetailsAsync(pending);
     }
 
+    // De här två metoderna skrivs i nästa steg. Tills dess kastar de ett fel, så att ingen kan tro att de fungerar.
+    public Task<Handover?> GetAddressedToAsync(int handoverId, int userId, int? workplaceId)
+    {
+        throw new NotImplementedException();
+    }
+
+    public Task SaveChangesAsync()
+    {
+        throw new NotImplementedException();
+    }
+
     // Gör om ett urval av överlämningar till läsmodellen HandoverDetails, i urvalets ordning.
     // Metoden är gemensam för alla frågor som visar överlämningar, så att de ser likadana ut.
     // "IQueryable" är en fråga som inte har körts än. Den som anropar bestämmer vilka överlämningar och i vilken

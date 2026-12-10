@@ -316,6 +316,117 @@ public class HandoverServiceTests
         Assert.Empty(_handovers.PendingRequests);
     }
 
+    // ---- Kvittera en överlämning (US-2.2) ----
+
+    private const int HandoverId = 70;
+
+    // En överlämning från Anton, gjord vid lunchtid, som testerna riktar till den som ska kunna kvittera.
+    private static Handover HandoverFromAnton() => new(DayShiftId, NightShiftId, AntonId, "Tekniker kommer 06:00.", Noon, []);
+
+    // US-2.2, första kriteriet: mottagaren kvitterar, och det sparas vem som kvitterade och när.
+    [Fact]
+    public async Task Acknowledge_HandoverAddressedToTheUser_SavesWhoAcknowledgedAndWhen()
+    {
+        var handover = HandoverFromAnton();
+        _handovers.AddAddressed(HandoverId, MajaId, handover);
+        var at = Noon.AddMinutes(10);
+
+        await _service.AcknowledgeAsync(Maja, HandoverId, at);
+
+        Assert.True(handover.IsAcknowledged);
+        Assert.Equal(MajaId, handover.AcknowledgedById);
+        Assert.Equal(at, handover.AcknowledgedAt);
+        Assert.Equal(1, _handovers.SaveCount);
+    }
+
+    // Frågan ställs för överlämningen i anropet, och för användaren och arbetsplatsen i token.
+    [Fact]
+    public async Task Acknowledge_AsksForTheHandoverWithTheUserAndWorkplaceInTheToken()
+    {
+        _handovers.AddAddressed(HandoverId, MajaId, HandoverFromAnton());
+
+        await _service.AcknowledgeAsync(Maja, HandoverId, Noon.AddMinutes(10));
+
+        Assert.Equal((HandoverId, MajaId, (int?)ShipId), Assert.Single(_handovers.AddressedRequests));
+    }
+
+    // En överlämning som är riktad till någon annan kan inte kvitteras. Ingenting sparas.
+    [Fact]
+    public async Task Acknowledge_HandoverAddressedToSomeoneElse_ThrowsForbiddenAndSavesNothing()
+    {
+        var handover = HandoverFromAnton();
+        _handovers.AddAddressed(HandoverId, MajaId, handover);
+        var stranger = new CurrentUser(99, UserRole.ShiftLeader, WorkplaceId: TerminalId);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.AcknowledgeAsync(stranger, HandoverId, Noon.AddMinutes(10)));
+
+        Assert.False(handover.IsAcknowledged);
+        Assert.Equal(0, _handovers.SaveCount);
+    }
+
+    // En överlämning som inte finns ger samma nej, med samma text, som en som är till någon annan.
+    [Fact]
+    public async Task Acknowledge_HandoverDoesNotExist_ThrowsSameForbiddenAsForSomeoneElses()
+    {
+        _handovers.AddAddressed(HandoverId, MajaId, HandoverFromAnton());
+        var stranger = new CurrentUser(99, UserRole.ShiftLeader, WorkplaceId: TerminalId);
+
+        var missing = await Assert.ThrowsAsync<ForbiddenException>(() => _service.AcknowledgeAsync(Maja, 999, Noon.AddMinutes(10)));
+        var notMine = await Assert.ThrowsAsync<ForbiddenException>(() => _service.AcknowledgeAsync(stranger, HandoverId, Noon.AddMinutes(10)));
+
+        Assert.Equal(notMine.Message, missing.Message);
+    }
+
+    // Den första kvitteringen gäller. Ett andra försök nekas, och namnet och tiden från första gången står kvar.
+    [Fact]
+    public async Task Acknowledge_AlreadyAcknowledged_ThrowsDomainExceptionAndKeepsTheFirst()
+    {
+        var handover = HandoverFromAnton();
+        _handovers.AddAddressed(HandoverId, MajaId, handover);
+        var first = Noon.AddMinutes(10);
+        await _service.AcknowledgeAsync(Maja, HandoverId, first);
+
+        var exception = await Assert.ThrowsAsync<DomainException>(() => _service.AcknowledgeAsync(Maja, HandoverId, Noon.AddMinutes(40)));
+
+        Assert.Equal("Överlämningen är redan kvitterad.", exception.Message);
+        Assert.Equal(first, handover.AcknowledgedAt);
+        Assert.Equal(1, _handovers.SaveCount);
+    }
+
+    // Behörighetsmatrisen: bara skiftledare kvitterar. Personal, ruttansvarig och admin nekas
+    // innan överlämningen ens slås upp.
+    [Theory]
+    [InlineData(UserRole.Staff, ShipId)]
+    [InlineData(UserRole.RouteManager, null)]
+    [InlineData(UserRole.Admin, null)]
+    public async Task Acknowledge_AnyOtherRole_ThrowsForbiddenWithoutLookingUpTheHandover(UserRole role, int? workplaceId)
+    {
+        // Användaren har samma id som Maja, som överlämningen är riktad till. Det är rollen som avgör.
+        var handover = HandoverFromAnton();
+        _handovers.AddAddressed(HandoverId, MajaId, handover);
+        var user = new CurrentUser(MajaId, role, workplaceId);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.AcknowledgeAsync(user, HandoverId, Noon.AddMinutes(10)));
+
+        Assert.Empty(_handovers.AddressedRequests);
+        Assert.False(handover.IsAcknowledged);
+    }
+
+    // Ett skyddsnät: skulle repositoryt av misstag lämna ut avsändarens egen överlämning stoppar entiteten
+    // kvitteringen ändå. Ingen kvitterar sin egen överlämning, och ingenting sparas.
+    [Fact]
+    public async Task Acknowledge_RepositoryReturnsTheSendersOwnHandover_DomainStillRefuses()
+    {
+        var handover = HandoverFromAnton();
+        _handovers.AddAddressed(HandoverId, AntonId, handover);
+
+        var exception = await Assert.ThrowsAsync<DomainException>(() => _service.AcknowledgeAsync(Anton, HandoverId, Noon.AddMinutes(10)));
+
+        Assert.Equal("Du kan inte kvittera din egen överlämning.", exception.Message);
+        Assert.False(handover.IsAcknowledged);
+        Assert.Equal(0, _handovers.SaveCount);
+    }
+
     // Låtsasversion av IShiftRepository.
     private class FakeShiftRepository : IShiftRepository
     {
@@ -393,6 +504,29 @@ public class HandoverServiceTests
         {
             if (!_pending.ContainsKey(userId)) _pending[userId] = new List<HandoverDetails>();
             _pending[userId].Add(handover);
+        }
+
+        // Överlämningar som är riktade till en viss användare, med id:t vid sidan av som nyckel.
+        // Vem som är mottagare bestäms här av testet. Den riktiga regeln ligger i frågan mot databasen.
+        private readonly Dictionary<(int HandoverId, int UserId), Handover> _addressed = new();
+
+        public List<(int HandoverId, int UserId, int? WorkplaceId)> AddressedRequests { get; } = new();
+
+        // Hur många gånger ändringar har sparats.
+        public int SaveCount { get; private set; }
+
+        public void AddAddressed(int handoverId, int userId, Handover handover) => _addressed[(handoverId, userId)] = handover;
+
+        public Task<Handover?> GetAddressedToAsync(int handoverId, int userId, int? workplaceId)
+        {
+            AddressedRequests.Add((handoverId, userId, workplaceId));
+            return Task.FromResult(_addressed.GetValueOrDefault((handoverId, userId)));
+        }
+
+        public Task SaveChangesAsync()
+        {
+            SaveCount++;
+            return Task.CompletedTask;
         }
 
         public Task<IReadOnlyList<HandoverDetails>> GetPendingForAsync(int userId, int? workplaceId)

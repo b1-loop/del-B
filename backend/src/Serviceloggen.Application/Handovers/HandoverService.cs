@@ -20,6 +20,9 @@ public class HandoverService
     // Samma text oavsett om skiftet saknas eller är någon annans, så att svaret inte avslöjar vilka skift som finns.
     private const string NotYourShift = "Du har inte behörighet att lämna över det här skiftet.";
 
+    // Samma text oavsett om överlämningen saknas eller är riktad till någon annan.
+    private const string NotYourHandover = "Du har inte behörighet att kvittera den här överlämningen.";
+
     // Texten när ett skift redan är överlämnat. Den är "public" eftersom HandoverRepository använder samma text
     // när databasen stoppar en andra överlämning som kom i exakt samma ögonblick som den första.
     public const string AlreadyHandedOver = "Skiftet är redan överlämnat.";
@@ -104,6 +107,33 @@ public class HandoverService
         // Vem frågan gäller kommer från token. Anropet har inget id att byta ut,
         // så ingen kan be om någon annans överlämningar.
         return await _handovers.GetPendingForAsync(user.Id, user.WorkplaceId);
+    }
+
+    // Kvitterar en överlämning: sparar att användaren har läst den, och när (US-2.2, första kriteriet).
+    // Det går bra när som helst efter överlämningen, även innan det egna skiftet har börjat (beslut 48).
+    public async Task AcknowledgeAsync(CurrentUser user, int handoverId, DateTime utcNow)
+    {
+        // 1. Bara skiftledare kvitterar (behörighetsmatrisen). Rollen står i token.
+        if (user.Role != UserRole.ShiftLeader)
+        {
+            throw new ForbiddenException(OnlyShiftLeaders);
+        }
+
+        // 2. Är överlämningen riktad till användaren? Repositoryt svarar bara med den i så fall.
+        //    En överlämning som inte finns ger samma nej som en som är till någon annan.
+        var handover = await _handovers.GetAddressedToAsync(handoverId, user.Id, user.WorkplaceId);
+        if (handover is null)
+        {
+            throw new ForbiddenException(NotYourHandover);
+        }
+
+        // 3. Entiteten äger regeln för själva kvitteringen: den första gäller, och ingen kvitterar sin egen.
+        //    Bryts en regel kastar den DomainException, och ingenting sparas.
+        //    Vem som kvitterar kommer från token och tiden från servern.
+        handover.Acknowledge(user.Id, utcNow);
+
+        // 4. Först här sparas något.
+        await _handovers.SaveChangesAsync();
     }
 
     // Hämtar skiftet som användaren har just nu (UC-3, förvillkoret "har ett pågående skift").

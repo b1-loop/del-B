@@ -47,4 +47,10 @@ public class HandoverRepository : IHandoverRepository
             throw new DomainException(HandoverService.AlreadyHandedOver);
         }
     }
+
+    // Frågan skrivs i nästa steg. Tills dess kastar metoden ett fel, så att ingen kan tro att den fungerar.
+    public Task<IReadOnlyList<HandoverDetails>> GetPendingForAsync(int userId, int? workplaceId)
+    {
+        throw new NotImplementedException();
+    }
 }

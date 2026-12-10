@@ -90,6 +90,22 @@ public class HandoverService
         return handover.Id;
     }
 
+    // Hämtar överlämningarna som väntar på att användaren ska kvittera dem (US-2.2, UC-4 steg 1 och 2).
+    // En tom lista betyder att inget väntar. Det är inget fel.
+    // Kastar ForbiddenException för alla andra roller än skiftledare (behörighetsmatrisen: bara skiftledare kvitterar).
+    public async Task<IReadOnlyList<HandoverDetails>> GetPendingAsync(CurrentUser user)
+    {
+        // Rollen står i token, så kontrollen kräver ingen fråga till databasen.
+        if (user.Role != UserRole.ShiftLeader)
+        {
+            throw new ForbiddenException(OnlyShiftLeaders);
+        }
+
+        // Vem frågan gäller kommer från token. Anropet har inget id att byta ut,
+        // så ingen kan be om någon annans överlämningar.
+        return await _handovers.GetPendingForAsync(user.Id, user.WorkplaceId);
+    }
+
     // Hämtar skiftet som användaren har just nu (UC-3, förvillkoret "har ett pågående skift").
     // Svaret är null om skiftledaren inte har något skift vid tidpunkten. Det är inget fel:
     // hen är ledig, eller skiftet har redan slutat.

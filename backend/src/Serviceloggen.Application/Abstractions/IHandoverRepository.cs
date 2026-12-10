@@ -1,3 +1,4 @@
+using Serviceloggen.Application.Handovers;
 using Serviceloggen.Domain.Entities;
 
 namespace Serviceloggen.Application.Abstractions;
@@ -13,4 +14,11 @@ public interface IHandoverRepository
     // Efter anropet har överlämningen fått sitt id från databasen.
     // Metoden kontrollerar inte vem som sparar. Det gör användningsfallet innan den anropas.
     Task AddAsync(Handover handover);
+
+    // Hämtar överlämningarna som väntar på att användaren ska kvittera dem, äldst först (US-2.2).
+    // En överlämning väntar på användaren om den är okvitterad, inte är användarens egen, och antingen
+    // går till ett skift som användaren är skiftledare för, eller saknar mottagande skift och hör till
+    // användarens arbetsplats (UC-3, felflöde 5a).
+    // "workplaceId" är användarens arbetsplats. Metoden kontrollerar inte rollen. Det gör användningsfallet.
+    Task<IReadOnlyList<HandoverDetails>> GetPendingForAsync(int userId, int? workplaceId);
 }

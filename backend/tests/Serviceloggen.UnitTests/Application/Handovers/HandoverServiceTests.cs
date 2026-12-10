@@ -265,6 +265,57 @@ public class HandoverServiceTests
         await Assert.ThrowsAsync<ForbiddenException>(() => _service.HandOverAsync(Maja, DayShiftId, new HandOverRequest(""), Noon));
     }
 
+    // ---- Överlämningar som väntar på mig (US-2.2) ----
+
+    // Skiftledaren får de överlämningar som repositoryt har för hen.
+    [Fact]
+    public async Task GetPending_ShiftLeader_ReturnsTheHandoversWaitingForThem()
+    {
+        var waiting = new HandoverDetails(7, "Anton", Noon, "Tekniker kommer 06:00.", null, null,
+            new[] { new HandoverIssueItem(100, "Hytt 7312", "Hytt", IsRecurring: true, IssueStatus.Open) });
+        _handovers.AddPending(MajaId, waiting);
+
+        var pending = await _service.GetPendingAsync(Maja);
+
+        Assert.Same(waiting, Assert.Single(pending));
+    }
+
+    // Frågan ställs för den som står i token, med hens arbetsplats. Anton får inte det som väntar på Maja.
+    [Fact]
+    public async Task GetPending_AsksForTheUserAndWorkplaceInTheToken()
+    {
+        _handovers.AddPending(MajaId, new HandoverDetails(7, "Anton", Noon, "Till Maja.", null, null, []));
+
+        var pending = await _service.GetPendingAsync(Anton);
+
+        Assert.Empty(pending);
+        Assert.Equal((AntonId, (int?)ShipId), Assert.Single(_handovers.PendingRequests));
+    }
+
+    // Inget väntar: svaret är en tom lista, inte ett fel.
+    [Fact]
+    public async Task GetPending_NothingWaiting_ReturnsEmptyList()
+    {
+        Assert.Empty(await _service.GetPendingAsync(Maja));
+    }
+
+    // Behörighetsmatrisen: bara skiftledare kvitterar. Personal, ruttansvarig och admin nekas
+    // innan någon fråga ställs till databasen.
+    [Theory]
+    [InlineData(UserRole.Staff, ShipId)]
+    [InlineData(UserRole.RouteManager, null)]
+    [InlineData(UserRole.Admin, null)]
+    public async Task GetPending_AnyOtherRole_ThrowsForbiddenWithoutAsking(UserRole role, int? workplaceId)
+    {
+        // Användaren har samma id som Maja, som har en överlämning som väntar. Det är rollen som avgör.
+        _handovers.AddPending(MajaId, new HandoverDetails(7, "Anton", Noon, "Till Maja.", null, null, []));
+        var user = new CurrentUser(MajaId, role, workplaceId);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetPendingAsync(user));
+
+        Assert.Empty(_handovers.PendingRequests);
+    }
+
     // Låtsasversion av IShiftRepository.
     private class FakeShiftRepository : IShiftRepository
     {
@@ -329,6 +380,26 @@ public class HandoverServiceTests
         {
             Added.Add(handover);
             return Task.CompletedTask;
+        }
+
+        // Överlämningar som väntar, per användare. Vilka som väntar på vem bestäms här av testet.
+        // Den riktiga regeln ligger i frågan mot databasen och bevisas av integrationstesterna.
+        private readonly Dictionary<int, List<HandoverDetails>> _pending = new();
+
+        // Varje fråga skrivs upp, så att ett test kan visa vad som frågades efter, eller att ingen fråga ställdes.
+        public List<(int UserId, int? WorkplaceId)> PendingRequests { get; } = new();
+
+        public void AddPending(int userId, HandoverDetails handover)
+        {
+            if (!_pending.ContainsKey(userId)) _pending[userId] = new List<HandoverDetails>();
+            _pending[userId].Add(handover);
+        }
+
+        public Task<IReadOnlyList<HandoverDetails>> GetPendingForAsync(int userId, int? workplaceId)
+        {
+            PendingRequests.Add((userId, workplaceId));
+            IReadOnlyList<HandoverDetails> result = _pending.GetValueOrDefault(userId) ?? new List<HandoverDetails>();
+            return Task.FromResult(result);
         }
     }
 

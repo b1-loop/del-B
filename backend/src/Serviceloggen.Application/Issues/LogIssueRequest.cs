@@ -14,4 +14,7 @@ public record LogIssueRequest(
     // Var problemet finns, t.ex. "Hytt 7312".
     string? Location,
     // Vad som är fel.
-    string? Description);
+    string? Description,
+    // Sant när användaren har sett varningen om att samma problem redan är öppet och valt "Spara ändå" (US-1.3).
+    // "= false" är ett standardvärde: skickas fältet inte med gäller false, och då görs kontrollen.
+    bool ConfirmDuplicate = false);

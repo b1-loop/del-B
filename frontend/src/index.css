@@ -197,6 +197,14 @@ a.btn {
   border-left-color: var(--green);
 }
 
+/* Dubblettvarningen i formuläret "Logga problem" (US-1.3): rubrik, det befintliga problemet och två knappar,
+   staplade under varandra med luft emellan. */
+.notice.duplicate {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 /* Felet under ett fält, t.ex. "Plats måste anges." */
 .field-error {
   color: var(--red);

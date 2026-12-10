@@ -80,7 +80,25 @@ public class IssueService
             request.Description!,
             utcNow);
 
-        // 6. Har samma plats loggats förut? Då märks problemet som återkommande (KF-6).
+        // 6. Är samma problem redan öppet? Då sparas ingenting, och användaren får se det befintliga (US-1.3).
+        //    Kandidaterna är de öppna problemen på samma arbetsplats i samma kategori. Om någon av dem är
+        //    på samma plats avgör Issue, så att "hytt  7312" och "Hytt 7312" räknas som samma.
+        //    Kontrollen hoppas över när användaren redan har sett varningen och valt "Spara ändå".
+        //    Den ligger efter behörigheten och valideringen: den som inte får logga här får aldrig veta
+        //    vilka problem som finns (MB-3).
+        if (!request.ConfirmDuplicate)
+        {
+            var openInCategory = await _issues.GetOpenInCategoryAsync(workplaceId, categoryId);
+
+            // FirstOrDefault lämnar det första som uppfyller villkoret, eller null om inget gör det.
+            var existing = openInCategory.FirstOrDefault(open => issue.IsAtSameLocationAs(open.Location));
+            if (existing is not null)
+            {
+                throw new DuplicateIssueException(existing);
+            }
+        }
+
+        // 7. Har samma plats loggats förut? Då märks problemet som återkommande (KF-6).
         //    Kandidaterna är problem på samma arbetsplats och i samma kategori de senaste 30 dagarna.
         //    Om någon av dem är samma plats avgör Issue, som vet att "hytt  7312" och "Hytt 7312" är samma.
         //    Frågan ställs innan det nya problemet sparas, så att det inte hittar sig självt.

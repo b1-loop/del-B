@@ -578,6 +578,131 @@ public class IssueServiceTests
         Assert.Empty(_issues.LocationRequests);
     }
 
+    // ---- Dubblettvarning (US-1.3) ----
+
+    // Idas påhittade inloggning på fartyget, och ett öppet problem som Anton loggade i hytt 7312 för en timme sedan.
+    private static readonly CurrentUser IdaOnShip = new(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
+    private static readonly OpenIssueItem OpenCabin7312 = new(55, "Hytt 7312", "Hytt", "Anton", Now.AddHours(-1), IsRecurring: false);
+
+    // US-1.3, första kriteriet: samma kategori och plats är redan öppet på fartyget. Ingenting sparas,
+    // och felet bär med sig det befintliga problemet, så att appen kan visa det.
+    [Fact]
+    public async Task LogIssue_SameCategoryAndLocationAlreadyOpen_ThrowsWithTheExistingIssueAndSavesNothing()
+    {
+        AddShipAtSeaAndTerminal();
+        _issues.AddOpenInCategory(ShipId, CabinCategoryId, OpenCabin7312);
+
+        var exception = await Assert.ThrowsAsync<DuplicateIssueException>(
+            () => _service.LogIssueAsync(IdaOnShip, ShipId, ValidRequest, Now));
+
+        Assert.Same(OpenCabin7312, exception.ExistingIssue);
+        Assert.Equal("Det finns redan ett öppet problem på den här platsen.", exception.Message);
+        Assert.Empty(_issues.Added);
+    }
+
+    // US-1.3, andra kriteriet: platsen räknas som samma med andra versaler och fler mellanslag.
+    [Theory]
+    [InlineData("hytt  7312")]
+    [InlineData(" HYTT 7312 ")]
+    [InlineData("Hytt\t7312")]
+    public async Task LogIssue_SameLocationWrittenDifferently_CountsAsDuplicate(string written)
+    {
+        AddShipAtSeaAndTerminal();
+        _issues.AddOpenInCategory(ShipId, CabinCategoryId, OpenCabin7312);
+        var request = new LogIssueRequest(CabinCategoryId, written, "Låset går inte att låsa.");
+
+        var exception = await Assert.ThrowsAsync<DuplicateIssueException>(
+            () => _service.LogIssueAsync(IdaOnShip, ShipId, request, Now));
+
+        Assert.Equal(55, exception.ExistingIssue.Id);
+        Assert.Empty(_issues.Added);
+    }
+
+    // "Spara ändå": med ConfirmDuplicate sparas problemet fast samma redan är öppet, och ingen fråga ställs om dubbletter.
+    [Fact]
+    public async Task LogIssue_DuplicateConfirmed_SavesWithoutAskingForDuplicates()
+    {
+        AddShipAtSeaAndTerminal();
+        _issues.AddOpenInCategory(ShipId, CabinCategoryId, OpenCabin7312);
+
+        await _service.LogIssueAsync(IdaOnShip, ShipId, ValidRequest with { ConfirmDuplicate = true }, Now);
+
+        Assert.Equal("Hytt 7312", Assert.Single(_issues.Added).Location);
+        Assert.Empty(_issues.OpenInCategoryRequests);
+    }
+
+    // De två reglerna hänger ihop: ett problem som sparas med "Spara ändå" har samma plats loggad inom 30 dagar
+    // och märks därför som återkommande (KF-6).
+    [Fact]
+    public async Task LogIssue_DuplicateConfirmed_IsMarkedAsRecurring()
+    {
+        AddShipAtSeaAndTerminal();
+        _issues.AddOpenInCategory(ShipId, CabinCategoryId, OpenCabin7312);
+        _issues.AddEarlier(ShipId, CabinCategoryId, "Hytt 7312", Now.AddHours(-1));
+
+        await _service.LogIssueAsync(IdaOnShip, ShipId, ValidRequest with { ConfirmDuplicate = true }, Now);
+
+        Assert.True(Assert.Single(_issues.Added).IsRecurring);
+    }
+
+    // Öppna problem som inte är samma problem ger ingen varning: en annan hytt, en annan kategori eller en annan arbetsplats.
+    [Fact]
+    public async Task LogIssue_OpenIssuesElsewhere_SavesWithoutWarning()
+    {
+        const int OtherCategoryId = 2;
+        AddShipAtSeaAndTerminal();
+        _issues.AddOpenInCategory(ShipId, CabinCategoryId, OpenCabin7312 with { Id = 56, Location = "Hytt 7313" });
+        _issues.AddOpenInCategory(ShipId, OtherCategoryId, OpenCabin7312 with { Id = 57 });
+        _issues.AddOpenInCategory(TerminalId, CabinCategoryId, OpenCabin7312 with { Id = 58 });
+
+        await _service.LogIssueAsync(IdaOnShip, ShipId, ValidRequest, Now);
+
+        Assert.Single(_issues.Added);
+    }
+
+    // Frågan om dubbletter ställs för arbetsplatsen i adressen och kategorin i anropet.
+    [Fact]
+    public async Task LogIssue_AsksForOpenIssuesOnTheWorkplaceInTheCategory()
+    {
+        AddShipAtSeaAndTerminal();
+
+        await _service.LogIssueAsync(IdaOnShip, ShipId, ValidRequest, Now);
+
+        Assert.Equal((ShipId, CabinCategoryId), Assert.Single(_issues.OpenInCategoryRequests));
+    }
+
+    // Finns flera öppna på samma plats (någon har valt "Spara ändå" förut) visas det första som repositoryt lämnar, alltså det äldsta.
+    [Fact]
+    public async Task LogIssue_SeveralOpenAtTheLocation_ReportsTheFirstOne()
+    {
+        AddShipAtSeaAndTerminal();
+        _issues.AddOpenInCategory(ShipId, CabinCategoryId, OpenCabin7312);
+        _issues.AddOpenInCategory(ShipId, CabinCategoryId, OpenCabin7312 with { Id = 60, CreatedAt = Now.AddMinutes(-5) });
+
+        var exception = await Assert.ThrowsAsync<DuplicateIssueException>(
+            () => _service.LogIssueAsync(IdaOnShip, ShipId, ValidRequest, Now));
+
+        Assert.Equal(55, exception.ExistingIssue.Id);
+    }
+
+    // MB-3: den som inte får logga på arbetsplatsen nekas innan någon fråga ställs. Varningen kan därför
+    // inte användas för att ta reda på vilka problem som är öppna på en annan arbetsplats.
+    [Theory]
+    [InlineData(UserRole.Staff, TerminalId)]
+    [InlineData(UserRole.ShiftLeader, TerminalId)]
+    [InlineData(UserRole.RouteManager, null)]
+    [InlineData(UserRole.Admin, null)]
+    public async Task LogIssue_UserWhoMayNotLogHere_GetsForbiddenAndNoDuplicateQuestionIsAsked(UserRole role, int? workplaceId)
+    {
+        AddShipAtSeaAndTerminal();
+        _issues.AddOpenInCategory(ShipId, CabinCategoryId, OpenCabin7312);
+        var user = new CurrentUser(SaraId, role, workplaceId);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.LogIssueAsync(user, ShipId, ValidRequest, Now));
+
+        Assert.Empty(_issues.OpenInCategoryRequests);
+    }
+
     // ---- Kommentera ett problem (US-1.5, MB-3) ----
 
     private const int OpenShipIssueId = 300;
@@ -1001,6 +1126,31 @@ public class IssueServiceTests
             IReadOnlyList<string> result = _earlier
                 .Where(row => row.WorkplaceId == workplaceId && row.CategoryId == categoryId && row.CreatedAt >= sinceUtc)
                 .Select(row => row.Location)
+                .ToList();
+
+            return Task.FromResult(result);
+        }
+
+        // Öppna problem som testerna har lagt in för dubblettvarningen (US-1.3), med arbetsplats och kategori.
+        // De hålls skilda från listan överst i klassen, så att testerna för listan inte påverkas.
+        private readonly List<(int WorkplaceId, int CategoryId, OpenIssueItem Item)> _openInCategory = new();
+
+        // Varje fråga om öppna problem i en kategori skrivs upp här.
+        public List<(int WorkplaceId, int CategoryId)> OpenInCategoryRequests { get; } = new();
+
+        public void AddOpenInCategory(int workplaceId, int categoryId, OpenIssueItem item)
+        {
+            _openInCategory.Add((workplaceId, categoryId, item));
+        }
+
+        // Filtrerar på samma sätt som det riktiga repositoryt: arbetsplats och kategori. Ordningen är den de lades in i.
+        public Task<IReadOnlyList<OpenIssueItem>> GetOpenInCategoryAsync(int workplaceId, int categoryId)
+        {
+            OpenInCategoryRequests.Add((workplaceId, categoryId));
+
+            IReadOnlyList<OpenIssueItem> result = _openInCategory
+                .Where(row => row.WorkplaceId == workplaceId && row.CategoryId == categoryId)
+                .Select(row => row.Item)
                 .ToList();
 
             return Task.FromResult(result);

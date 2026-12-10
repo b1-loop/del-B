@@ -48,6 +48,33 @@ public class IssueRepository : IIssueRepository
         return await query.ToListAsync();
     }
 
+    // Hämtar de öppna problemen på arbetsplatsen i en viss kategori, äldst först (US-1.3).
+    // Frågan är densamma som i GetOpenByWorkplaceAsync, med ett villkor till: kategorin.
+    // Platsen jämförs inte här. "Hytt 7312" och "hytt  7312" är samma plats enligt en regel i domänen,
+    // och den regeln ska finnas på ett ställe, inte en gång i C# och en gång i SQL.
+    public async Task<IReadOnlyList<OpenIssueItem>> GetOpenInCategoryAsync(int workplaceId, int categoryId)
+    {
+        var query =
+            from issue in _db.Issues
+            join category in _db.Categories on issue.CategoryId equals category.Id
+            join createdBy in _db.Users on issue.CreatedById equals createdBy.Id
+            where issue.WorkplaceId == workplaceId
+                && issue.Status == IssueStatus.Open
+                && issue.CategoryId == categoryId
+            // Äldst först, och id som andra nyckel så att ordningen är bestämd även när två har samma tid.
+            // Finns flera öppna på samma plats är det då alltid det första som visas i varningen.
+            orderby issue.CreatedAt, issue.Id
+            select new OpenIssueItem(
+                issue.Id,
+                issue.Location,
+                category.Name,
+                createdBy.Name,
+                issue.CreatedAt,
+                issue.IsRecurring);
+
+        return await query.ToListAsync();
+    }
+
     // Hämtar ett problem med sin historik (wireframe V4). Svarar null om problemet inte finns.
     // Det görs med två frågor: först problemet självt, sedan dess händelser.
     // En enda fråga hade gett en rad per händelse, med problemets uppgifter upprepade på varje rad.

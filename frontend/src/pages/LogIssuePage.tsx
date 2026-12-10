@@ -4,12 +4,13 @@ import { Link, Navigate, useNavigate } from 'react-router'
 import { getCategories } from '../api/categories.ts'
 import type { Category } from '../api/categories.ts'
 import { ApiError } from '../api/client.ts'
-import { logIssue } from '../api/issues.ts'
+import { getDuplicate, logIssue } from '../api/issues.ts'
 import { getWorkplace } from '../api/workplaces.ts'
-import type { WorkplaceOverview } from '../api/workplaces.ts'
+import type { OpenIssue, WorkplaceOverview } from '../api/workplaces.ts'
 import { useAuth } from '../auth/AuthContext.ts'
 import { ErrorMessage } from '../components/ErrorMessage.tsx'
 import { Loading } from '../components/Loading.tsx'
+import { formatWhen } from '../utils/time.ts'
 import { describeWorkplace } from '../utils/workplace.ts'
 
 // Längsta tillåtna texter. Samma värden som i backendens Issue. Fälten släpper inte in fler tecken än så,
@@ -61,6 +62,10 @@ function LogIssueForm({ workplaceId }: { workplaceId: number }) {
   // Ett fel som inte hör till ett visst fält, t.ex. att servern inte gick att nå.
   const [formError, setFormError] = useState<string | null>(null)
 
+  // Problemet som redan är öppet på samma plats, när API:t har svarat med en dubblettvarning (US-1.3).
+  // null betyder att ingen varning visas.
+  const [duplicate, setDuplicate] = useState<OpenIssue | null>(null)
+
   // Hämtar arbetsplatsen och kategorierna när sidan visas. Samma mönster som i OpenIssues.
   useEffect(() => {
     let cancelled = false
@@ -92,10 +97,19 @@ function LogIssueForm({ workplaceId }: { workplaceId: number }) {
   }
 
   // Körs när formuläret skickas, med knappen eller med Enter.
-  async function handleSubmit(event: FormEvent) {
+  function handleSubmit(event: FormEvent) {
     // Hindrar webbläsaren från att ladda om sidan, som den annars gör när ett formulär skickas.
     event.preventDefault()
 
+    // Medan varningen visas betyder Enter ingenting. Användaren ska välja en av de två knapparna i varningen,
+    // så att ingen sparar en dubblett av misstag.
+    if (duplicate === null) {
+      void save(false)
+    }
+  }
+
+  // Skickar formuläret till API:t. "confirmDuplicate" är sant när användaren har valt "Spara ändå".
+  async function save(confirmDuplicate: boolean) {
     setFieldErrors({})
     setFormError(null)
     setIsSaving(true)
@@ -107,6 +121,7 @@ function LogIssueForm({ workplaceId }: { workplaceId: number }) {
         categoryId: categoryId === '' ? null : Number(categoryId),
         location,
         description,
+        confirmDuplicate,
       })
 
       // Sparat. Användaren kommer till listan, där det nya problemet nu finns med.
@@ -118,7 +133,13 @@ function LogIssueForm({ workplaceId }: { workplaceId: number }) {
         return
       }
 
-      if (caught instanceof ApiError && caught.fieldErrors) {
+      // 409 med ett befintligt problem: samma kategori och plats är redan öppet. Ingenting har sparats.
+      // Varningen visas, och användaren väljer själv hur det ska gå vidare (US-1.3).
+      const existing = getDuplicate(caught)
+
+      if (existing) {
+        setDuplicate(existing)
+      } else if (caught instanceof ApiError && caught.fieldErrors) {
         // 400 med fel per fält: de visas vid respektive fält (US-1.1, andra kriteriet).
         setFieldErrors(caught.fieldErrors)
       } else {
@@ -155,7 +176,11 @@ function LogIssueForm({ workplaceId }: { workplaceId: number }) {
             Kategori
             <select
               value={categoryId}
-              onChange={(event) => setCategoryId(event.target.value)}
+              onChange={(event) => {
+                setCategoryId(event.target.value)
+                // Varningen gällde den förra kategorin. Med en ny får API:t avgöra igen.
+                setDuplicate(null)
+              }}
               disabled={isSaving}
               aria-invalid={fieldErrors.categoryId !== undefined}
             >
@@ -185,7 +210,11 @@ function LogIssueForm({ workplaceId }: { workplaceId: number }) {
             Plats
             <input
               value={location}
-              onChange={(event) => setLocation(event.target.value)}
+              onChange={(event) => {
+                setLocation(event.target.value)
+                // Varningen gällde den förra platsen.
+                setDuplicate(null)
+              }}
               placeholder="t.ex. Hytt 7312"
               maxLength={MAX_LOCATION_LENGTH}
               disabled={isSaving}
@@ -214,9 +243,32 @@ function LogIssueForm({ workplaceId }: { workplaceId: number }) {
             </div>
           )}
 
-          <button className="btn" type="submit" disabled={isSaving}>
-            {isSaving ? 'Sparar…' : 'Spara'}
-          </button>
+          {duplicate ? (
+            // Dubblettvarningen (US-1.3) tar knappen "Spara":s plats, så att nästa steg är ett av de två valen.
+            // role="alert" gör att en skärmläsare läser upp varningen när den dyker upp.
+            <div className="notice duplicate" role="alert">
+              <b>Det finns redan ett öppet problem på den här platsen.</b>
+              <span>
+                {duplicate.location} – {duplicate.categoryName} · loggat {formatWhen(duplicate.createdAt)} av{' '}
+                {duplicate.createdByName}
+              </span>
+
+              {/* Första valet leder till det befintliga problemet, där det går att kommentera. Inget nytt sparas. */}
+              <Link className="btn" to={`/problem/${duplicate.id}`}>
+                Kommentera befintligt
+              </Link>
+
+              {/* Andra valet skickar samma formulär igen, nu med beskedet att användaren har sett varningen.
+                  type="button" gör att knappen inte skickar formuläret på det vanliga sättet. */}
+              <button className="btn ghost" type="button" onClick={() => void save(true)} disabled={isSaving}>
+                {isSaving ? 'Sparar…' : 'Spara ändå'}
+              </button>
+            </div>
+          ) : (
+            <button className="btn" type="submit" disabled={isSaving}>
+              {isSaving ? 'Sparar…' : 'Spara'}
+            </button>
+          )}
         </form>
       )}
     </main>

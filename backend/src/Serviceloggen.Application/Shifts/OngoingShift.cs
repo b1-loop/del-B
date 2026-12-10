@@ -10,5 +10,5 @@ public record OngoingShift(
     // När skiftet började och slutar, i UTC.
     DateTime StartsAt,
     DateTime EndsAt,
-    // Sant om skiftet redan har lämnats över. Ett skift kan bara lämnas över en gång (beslut 46).
+    // Sant om skiftet redan har lämnats över. Ett skift kan bara lämnas över en gång (ER-diagrammet i Del A).
     bool IsHandedOver);

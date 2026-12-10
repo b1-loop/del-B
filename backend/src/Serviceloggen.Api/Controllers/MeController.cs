@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Serviceloggen.Api.Auth;
+using Serviceloggen.Application.Handovers;
 using Serviceloggen.Application.Workplaces;
 
 namespace Serviceloggen.Api.Controllers;
@@ -12,10 +13,26 @@ namespace Serviceloggen.Api.Controllers;
 public class MeController : ControllerBase
 {
     private readonly WorkplaceService _workplaceService;
+    private readonly HandoverService _handoverService;
 
-    public MeController(WorkplaceService workplaceService)
+    public MeController(WorkplaceService workplaceService, HandoverService handoverService)
     {
         _workplaceService = workplaceService;
+        _handoverService = handoverService;
+    }
+
+    // GET /api/me/shift
+    // Svarar 200 med mitt pågående skift och om det redan är överlämnat (UC-3, förvillkoret för US-2.1).
+    // Svarar 204 om jag är skiftledare men inte har något skift just nu. 204 betyder "frågan gick bra,
+    // och det finns inget att visa". Det är inget fel att vara ledig.
+    // Svarar 403 för alla andra roller än skiftledare och 401 utan giltig token.
+    [HttpGet("shift")]
+    public async Task<IActionResult> GetMyShift()
+    {
+        var shift = await _handoverService.GetMyShiftAsync(User.ToCurrentUser(), DateTime.UtcNow);
+
+        // "is null" skiljer de två lyckade svaren åt: inget skift ger 204, annars 200 med skiftet.
+        return shift is null ? NoContent() : Ok(shift);
     }
 
     // GET /api/me/workplace

@@ -170,6 +170,136 @@ public class IssueServiceTests
         await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetOpenIssuesAsync(user, ShipId));
     }
 
+    // ---- GetIssueAsync: ett enskilt problem (MB-3) ----
+
+    // Påhittade id-nummer för ett problem på fartyget och ett i terminalen.
+    private const int ShipIssueId = 100;
+    private const int TerminalIssueId = 200;
+
+    // Hjälpmetod: lägger in de två problemen i låtsas-repositoryt.
+    private void AddOneIssuePerWorkplace()
+    {
+        _issues.AddDetails(CreateDetails(ShipIssueId, ShipId, "M/S Nordvåg", "Hytt 7312"));
+        _issues.AddDetails(CreateDetails(TerminalIssueId, TerminalId, "Terminal Göteborg", "Incheckning fil 3"));
+    }
+
+    // Hjälpmetod: bygger ett problem med en rad i historiken. Bara id, arbetsplats och plats spelar roll i testerna.
+    private static IssueDetails CreateDetails(int id, int workplaceId, string workplaceName, string location)
+    {
+        var loggedAt = new DateTime(2026, 12, 9, 18, 10, 0, DateTimeKind.Utc);
+        var history = new List<IssueHistoryItem>
+        {
+            new(IssueEventType.Created, IssueStatus.Open, Comment: null, "Ida", loggedAt),
+        };
+
+        return new IssueDetails(id, workplaceId, workplaceName, location, "Hytt", "Beskrivning", IssueStatus.Open,
+            IsRecurring: false, "Ida", loggedAt, history);
+    }
+
+    // Personal och skiftledare får läsa ett problem på sin egen arbetsplats, med historiken.
+    [Theory]
+    [InlineData(UserRole.Staff)]
+    [InlineData(UserRole.ShiftLeader)]
+    public async Task GetIssue_IssueOnOwnWorkplace_ReturnsItWithHistory(UserRole role)
+    {
+        AddOneIssuePerWorkplace();
+        var user = new CurrentUser(Id: 7, role, WorkplaceId: ShipId);
+
+        var issue = await _service.GetIssueAsync(user, ShipIssueId);
+
+        Assert.Equal("Hytt 7312", issue.Location);
+        Assert.Single(issue.History);
+    }
+
+    // MB-3, första kriteriet: den som arbetar på fartyget byter id i anropet till ett problem i terminalen och nekas.
+    [Theory]
+    [InlineData(UserRole.Staff)]
+    [InlineData(UserRole.ShiftLeader)]
+    public async Task GetIssue_IssueOnOtherWorkplace_Throws(UserRole role)
+    {
+        AddOneIssuePerWorkplace();
+        var user = new CurrentUser(Id: 7, role, WorkplaceId: ShipId);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetIssueAsync(user, TerminalIssueId));
+    }
+
+    // MB-3 åt andra hållet: terminalpersonal får inte läsa ett problem på fartyget.
+    [Fact]
+    public async Task GetIssue_TerminalStaffAsksForShipIssue_Throws()
+    {
+        AddOneIssuePerWorkplace();
+        var omar = new CurrentUser(Id: 8, UserRole.Staff, WorkplaceId: TerminalId);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetIssueAsync(omar, ShipIssueId));
+    }
+
+    // Beslut 35: ett problem som inte finns ger exakt samma nej som ett problem på en annan arbetsplats,
+    // så att det inte går att ta reda på vilka id-nummer som används.
+    [Fact]
+    public async Task GetIssue_IssueThatDoesNotExist_ThrowsSameErrorAsOtherWorkplace()
+    {
+        AddOneIssuePerWorkplace();
+        var user = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
+
+        var unknown = await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetIssueAsync(user, 999));
+        var other = await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetIssueAsync(user, TerminalIssueId));
+
+        Assert.Equal(other.Message, unknown.Message);
+    }
+
+    // Felmeddelandet får inte innehålla något ur problemet som nekades, t.ex. platsen eller arbetsplatsens namn.
+    [Fact]
+    public async Task GetIssue_IssueOnOtherWorkplace_ErrorRevealsNothingAboutTheIssue()
+    {
+        AddOneIssuePerWorkplace();
+        var user = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
+
+        var error = await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetIssueAsync(user, TerminalIssueId));
+
+        Assert.DoesNotContain("Incheckning", error.Message);
+        Assert.DoesNotContain("Terminal", error.Message);
+    }
+
+    // Behörighetsmatrisen: admin läser inga problem.
+    [Fact]
+    public async Task GetIssue_Admin_Throws()
+    {
+        AddOneIssuePerWorkplace();
+        var admin = new CurrentUser(Id: 9, UserRole.Admin, WorkplaceId: null);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetIssueAsync(admin, ShipIssueId));
+    }
+
+    // Ruttansvarig läser problem på alla arbetsplatser på sin rutt.
+    [Theory]
+    [InlineData(ShipIssueId, "Hytt 7312")]
+    [InlineData(TerminalIssueId, "Incheckning fil 3")]
+    public async Task GetIssue_RouteManagerOfTheRoute_ReturnsIssue(int issueId, string expectedLocation)
+    {
+        AddOneIssuePerWorkplace();
+        _workplaces.AddManagedWorkplace(workplaceId: ShipId, userId: SaraId);
+        _workplaces.AddManagedWorkplace(workplaceId: TerminalId, userId: SaraId);
+        var sara = new CurrentUser(SaraId, UserRole.RouteManager, WorkplaceId: null);
+
+        var issue = await _service.GetIssueAsync(sara, issueId);
+
+        Assert.Equal(expectedLocation, issue.Location);
+    }
+
+    // En ruttansvarig för en annan rutt nekas. Kontrollen gjordes mot problemets arbetsplats, inte mot något annat.
+    [Fact]
+    public async Task GetIssue_RouteManagerOfAnotherRoute_ThrowsAfterCheckingTheIssuesWorkplace()
+    {
+        AddOneIssuePerWorkplace();
+        _workplaces.AddManagedWorkplace(workplaceId: ShipId, userId: SaraId);
+        var other = new CurrentUser(Id: 31, UserRole.RouteManager, WorkplaceId: null);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetIssueAsync(other, TerminalIssueId));
+
+        // Så: frågan som ställdes gällde terminalen (problemets arbetsplats) och den här användaren.
+        Assert.Equal((TerminalId, 31), Assert.Single(_workplaces.RouteChecks));
+    }
+
     // Låtsasversion av IWorkplaceRepository. Den håller reda på vilka arbetsplatser som ligger på
     // en rutt som en viss användare ansvarar för, och skriver upp varje fråga om det.
     private class FakeWorkplaceRepository : IWorkplaceRepository

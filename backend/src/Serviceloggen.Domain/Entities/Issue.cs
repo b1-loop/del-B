@@ -110,6 +110,31 @@ public class Issue
         IsRecurring = true;
     }
 
+    // Så många dagar bakåt som räknas när vi avgör om ett problem är återkommande (KF-6).
+    public const int RecurrenceWindowDays = 30;
+
+    // Gör om en plats till en standardform, så att två sätt att skriva samma plats kan jämföras (KF-6).
+    // "Hytt 7312", "hytt  7312" och " HYTT 7312 " blir alla "hytt 7312".
+    // Metoden är "static": den hör till klassen och inte till ett enskilt problem, så den går att anropa
+    // med vilken text som helst, även innan något problem finns.
+    // Det som sparas och visas är fortfarande platsen så som användaren skrev den. Standardformen används bara vid jämförelse.
+    public static string NormalizeLocation(string location)
+    {
+        // Split utan angivet skiljetecken delar texten vid alla sorters tomrum (mellanslag, tabbar, radbrytningar).
+        // RemoveEmptyEntries slänger de tomma bitar som uppstår när flera mellanslag står i rad eller i kanterna.
+        var words = location.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+
+        // Orden sätts ihop igen med exakt ett mellanslag emellan, och görs om till små bokstäver.
+        // ToLowerInvariant ger samma resultat oavsett vilket språk servern är inställd på, även för Å, Ä och Ö.
+        return string.Join(' ', words).ToLowerInvariant();
+    }
+
+    // Sant om det här problemet finns på samma plats som den angivna texten, efter att båda har gjorts om till standardform.
+    public bool IsAtSameLocationAs(string otherLocation)
+    {
+        return NormalizeLocation(Location) == NormalizeLocation(otherLocation);
+    }
+
     // Lägger till en kommentar i historiken, t.ex. "tekniker kallad" (US-1.5).
     // Kommentaren ändrar inte statusen. Den visar bara vad som har gjorts hittills.
     public void AddComment(int userId, string comment, DateTime at)

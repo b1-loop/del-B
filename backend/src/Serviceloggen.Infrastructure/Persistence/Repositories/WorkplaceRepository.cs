@@ -79,6 +79,7 @@ public class WorkplaceRepository : IWorkplaceRepository
                 workplace.Id,
                 workplace.Name,
                 workplace.Type,
+                route.Id,
                 route.Name,
                 // En fråga inuti frågan: räkna de öppna problemen på just den här arbetsplatsen.
                 // Databasen gör det för varje rad i samma SQL-fråga, så det blir inget extra anrop per arbetsplats.

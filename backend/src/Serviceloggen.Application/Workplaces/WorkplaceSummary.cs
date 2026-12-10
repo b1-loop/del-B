@@ -11,6 +11,8 @@ public record WorkplaceSummary(
     string Name,
     // Fartyg eller terminal.
     WorkplaceType Type,
+    // Id för rutten som arbetsplatsen ligger på. Appen använder det för att öppna ruttens mönstervy (US-3.2).
+    int RouteId,
     // Namnet på rutten som arbetsplatsen ligger på. En ruttansvarig kan ha flera rutter.
     string RouteName,
     // Antalet öppna problem just nu, så att listan visar var det finns något att titta på.

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router'
 import { ApiError } from '../api/client.ts'
 import { getOpenIssues, getWorkplace } from '../api/workplaces.ts'
 import type { OpenIssue, WorkplaceOverview } from '../api/workplaces.ts'
@@ -131,21 +132,24 @@ function IssueCard({ issue, workplace }: { issue: OpenIssue; workplace: Workplac
   const isCarriedOver = departure !== null && new Date(issue.createdAt) < new Date(departure.departsAt)
 
   return (
-    <li className="card">
-      <b>
-        {issue.location} – {issue.categoryName}
-      </b>
-      <small>
-        Öppen · {formatWhen(issue.createdAt)} · {issue.createdByName}
-      </small>
-
-      {/* "villkor && element" ritar elementet bara när villkoret är sant. */}
-      {issue.isRecurring && (
+    <li>
+      {/* Hela kortet är en länk till problemets detaljsida. Link byter vy utan att ladda om sidan. */}
+      <Link className="card" to={`/problem/${issue.id}`}>
+        <b>
+          {issue.location} – {issue.categoryName}
+        </b>
         <small>
-          <span className="pill">↻ Återkommande</span>
+          Öppen · {formatWhen(issue.createdAt)} · {issue.createdByName}
         </small>
-      )}
-      {isCarriedOver && <small>Följer med från {formatDate(issue.createdAt)}</small>}
+
+        {/* "villkor && element" ritar elementet bara när villkoret är sant. */}
+        {issue.isRecurring && (
+          <small>
+            <span className="pill">↻ Återkommande</span>
+          </small>
+        )}
+        {isCarriedOver && <small>Följer med från {formatDate(issue.createdAt)}</small>}
+      </Link>
     </li>
   )
 }

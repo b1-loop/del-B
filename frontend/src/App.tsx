@@ -4,6 +4,7 @@ import { useAuth } from './auth/AuthContext.ts'
 import { GuestOnly } from './auth/GuestOnly.tsx'
 import { RequireAuth } from './auth/RequireAuth.tsx'
 import { HomePage } from './pages/HomePage.tsx'
+import { IssuePage } from './pages/IssuePage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
 import { WorkplacePage } from './pages/WorkplacePage.tsx'
 
@@ -47,6 +48,8 @@ function App() {
           <Route path="/" element={<HomePage />} />
           {/* ":id" är en parameter: /arbetsplatser/2 ger sidan värdet 2. */}
           <Route path="/arbetsplatser/:id" element={<WorkplacePage />} />
+          {/* Ett enskilt problem med historik. Korten i listan över öppna problem länkar hit. */}
+          <Route path="/problem/:id" element={<IssuePage />} />
         </Route>
 
         {/* Alla andra adresser skickas till startsidan, som i sin tur skickar utloggade till inloggningen. */}

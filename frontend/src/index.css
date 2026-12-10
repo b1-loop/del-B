@@ -243,12 +243,23 @@ textarea:focus {
   font-size: 0.8rem;
 }
 
-/* Ett kort som är en länk, t.ex. en arbetsplats i ruttansvarigs lista. En länk är blå och understruken
-   från början. Här får den kortets vanliga textfärg, och kanten till vänster får accentfärgen
-   i stället för den röda som betyder status Öppen. */
-.card.link {
+/* Ett kort som är en länk (<a>). En länk är blå och understruken från början.
+   Här får den kortets vanliga textfärg, så att kortet ser ut som förut men går att trycka på. */
+a.card {
   color: inherit;
   text-decoration: none;
+}
+
+/* Bakgrunden ändras när man pekar på kortet eller når det med tangentbordet, så att det syns att det går att trycka på. */
+a.card:hover,
+a.card:focus-visible {
+  background: var(--sunk);
+  outline: none;
+}
+
+/* Ett kort för en arbetsplats i ruttansvarigs lista. Kanten till vänster får accentfärgen
+   i stället för den röda som betyder status Öppen. */
+.card.link {
   border-left-color: var(--accent);
 }
 
@@ -281,6 +292,56 @@ textarea:focus {
   border-radius: 99px;
   border: 1px solid currentColor;
   color: var(--amber);
+}
+
+/* En rad med märkningar bredvid varandra. De bryts till en ny rad om de inte får plats. */
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Statusens färg på detaljsidan. Samma tre färger som i prototypen. */
+.pill.status-Open {
+  color: var(--red);
+}
+
+.pill.status-Resolved {
+  color: var(--green);
+}
+
+.pill.status-CannotBeResolvedOnBoard {
+  color: var(--amber);
+}
+
+/* Problemets beskrivning. "overflow-wrap" bryter ett mycket långt ord i stället för att
+   låta det sticka ut utanför skärmen, så att sidan aldrig behöver rullas i sidled (KF-2). */
+.description {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Historiken: en rad per händelse, med tiden i en smal kolumn till vänster och texten till höger. */
+.history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.history li {
+  display: grid;
+  grid-template-columns: 6.5em 1fr;
+  gap: 8px;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.history time {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--muted);
 }
 
 /* Dämpad text för tomma listor och korta förklaringar. */

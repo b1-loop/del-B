@@ -20,6 +20,11 @@ public interface IIssueRepository
     // Metoden kontrollerar inte vem som frågar. Det gör användningsfallet innan svaret lämnas ut (MB-3).
     Task<IssueDetails?> GetDetailsAsync(int issueId);
 
+    // Hämtar platserna för de problem som har loggats på arbetsplatsen i en viss kategori sedan en viss tidpunkt (KF-6).
+    // Både öppna och stängda problem är med. Svaret är platserna så som de skrevs, t.ex. "Hytt 7312" och "hytt  7312".
+    // Att avgöra om någon av dem är samma plats som en ny är en regel i domänen och görs av den som anropar.
+    Task<IReadOnlyList<string>> GetLocationsLoggedSinceAsync(int workplaceId, int categoryId, DateTime sinceUtc);
+
     // Sparar ett nytt problem tillsammans med dess historik (US-1.1).
     // Efter anropet har problemet fått sitt id från databasen, så den som anropar kan läsa issue.Id.
     // Här tas en entitet emot och inte en läsmodell: det är entiteten som har kontrollerat reglerna.

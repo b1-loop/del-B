@@ -481,6 +481,103 @@ public class IssueServiceTests
         Assert.Equal("Låset kärvar.", saved.Description);
     }
 
+    // ---- Återkommande problem (KF-6, issue #55) ----
+
+    // Hjälpmetod: Ida loggar "Hytt 7312" i kategorin Hytt på fartyget, vid tiden Now, och det sparade problemet lämnas tillbaka.
+    private async Task<Issue> LogCabin7312Async(string location = "Hytt 7312")
+    {
+        AddShipAtSeaAndTerminal();
+        var ida = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
+
+        await _service.LogIssueAsync(ida, ShipId, new LogIssueRequest(CabinCategoryId, location, "Låset går inte att låsa."), Now);
+
+        return Assert.Single(_issues.Added);
+    }
+
+    // Första gången en plats loggas är problemet inte återkommande.
+    [Fact]
+    public async Task LogIssue_NoEarlierIssueAtTheLocation_IsNotRecurring()
+    {
+        var saved = await LogCabin7312Async();
+
+        Assert.False(saved.IsRecurring);
+    }
+
+    // KF-6: samma arbetsplats, kategori och plats inom 30 dagar ger ett återkommande problem.
+    [Fact]
+    public async Task LogIssue_SameLocationLoggedTenDaysAgo_IsRecurring()
+    {
+        _issues.AddEarlier(ShipId, CabinCategoryId, "Hytt 7312", Now.AddDays(-10));
+
+        var saved = await LogCabin7312Async();
+
+        Assert.True(saved.IsRecurring);
+    }
+
+    // Platsen jämförs i standardform: "hytt  7312" med små bokstäver och två mellanslag är samma plats som "Hytt 7312".
+    // Det som sparas är ändå platsen så som den skrevs nu.
+    [Theory]
+    [InlineData("hytt  7312")]
+    [InlineData(" HYTT 7312 ")]
+    public async Task LogIssue_SameLocationWrittenDifferently_IsRecurring(string written)
+    {
+        _issues.AddEarlier(ShipId, CabinCategoryId, "Hytt 7312", Now.AddDays(-10));
+
+        var saved = await LogCabin7312Async(written);
+
+        Assert.True(saved.IsRecurring);
+        Assert.Equal(written.Trim(), saved.Location);
+    }
+
+    // Gränsen på 30 dagar: 29 dagar sedan och exakt 30 dagar sedan räknas, 31 dagar sedan gör det inte.
+    [Theory]
+    [InlineData(29, true)]
+    [InlineData(30, true)]
+    [InlineData(31, false)]
+    public async Task LogIssue_EarlierIssueNearTheThirtyDayLimit_CountsOnlyWithinTheWindow(int daysAgo, bool expectedRecurring)
+    {
+        _issues.AddEarlier(ShipId, CabinCategoryId, "Hytt 7312", Now.AddDays(-daysAgo));
+
+        var saved = await LogCabin7312Async();
+
+        Assert.Equal(expectedRecurring, saved.IsRecurring);
+    }
+
+    // Tidsgränsen som skickas till repositoryt är exakt 30 dagar före tiden då problemet loggas, för rätt arbetsplats och kategori.
+    [Fact]
+    public async Task LogIssue_AsksForEarlierIssuesThirtyDaysBack()
+    {
+        await LogCabin7312Async();
+
+        Assert.Equal((ShipId, CabinCategoryId, Now.AddDays(-30)), Assert.Single(_issues.LocationRequests));
+    }
+
+    // Samma text på en annan plats i systemet räknas inte: en annan arbetsplats, en annan kategori eller en annan hytt.
+    [Fact]
+    public async Task LogIssue_EarlierIssuesElsewhere_DoNotMakeItRecurring()
+    {
+        const int OtherCategoryId = 2;
+        _issues.AddEarlier(TerminalId, CabinCategoryId, "Hytt 7312", Now.AddDays(-1));
+        _issues.AddEarlier(ShipId, OtherCategoryId, "Hytt 7312", Now.AddDays(-1));
+        _issues.AddEarlier(ShipId, CabinCategoryId, "Hytt 7313", Now.AddDays(-1));
+
+        var saved = await LogCabin7312Async();
+
+        Assert.False(saved.IsRecurring);
+    }
+
+    // Den som nekas får ingen fråga ställd om tidigare problem. Behörigheten avgörs först.
+    [Fact]
+    public async Task LogIssue_RouteManager_NeverAsksForEarlierIssues()
+    {
+        AddShipAtSeaAndTerminal();
+        var sara = new CurrentUser(SaraId, UserRole.RouteManager, WorkplaceId: null);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.LogIssueAsync(sara, ShipId, ValidRequest, Now));
+
+        Assert.Empty(_issues.LocationRequests);
+    }
+
     // Låtsasversion av ICategoryRepository med en enda kategori, Hytt.
     private class FakeCategoryRepository : ICategoryRepository
     {
@@ -587,6 +684,30 @@ public class IssueServiceTests
 
             // Finns inget problem med det id:t blir svaret null, precis som i det riktiga repositoryt.
             return Task.FromResult(_details.GetValueOrDefault(issueId));
+        }
+
+        // Tidigare loggade problem som testerna har lagt in, för regeln om återkommande problem.
+        private readonly List<(int WorkplaceId, int CategoryId, string Location, DateTime CreatedAt)> _earlier = new();
+
+        // Varje fråga om tidigare platser skrivs upp här, med tidsgränsen som skickades in.
+        public List<(int WorkplaceId, int CategoryId, DateTime SinceUtc)> LocationRequests { get; } = new();
+
+        public void AddEarlier(int workplaceId, int categoryId, string location, DateTime createdAt)
+        {
+            _earlier.Add((workplaceId, categoryId, location, createdAt));
+        }
+
+        // Filtrerar på samma sätt som det riktiga repositoryt: arbetsplats, kategori och tidsgräns.
+        public Task<IReadOnlyList<string>> GetLocationsLoggedSinceAsync(int workplaceId, int categoryId, DateTime sinceUtc)
+        {
+            LocationRequests.Add((workplaceId, categoryId, sinceUtc));
+
+            IReadOnlyList<string> result = _earlier
+                .Where(row => row.WorkplaceId == workplaceId && row.CategoryId == categoryId && row.CreatedAt >= sinceUtc)
+                .Select(row => row.Location)
+                .ToList();
+
+            return Task.FromResult(result);
         }
 
         // Problem som har sparats genom AddAsync, så att ett test kan se vad som sparades, eller att inget sparades.

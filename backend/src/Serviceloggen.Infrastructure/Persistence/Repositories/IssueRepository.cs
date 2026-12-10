@@ -114,6 +114,19 @@ public class IssueRepository : IIssueRepository
             history);
     }
 
+    // Hämtar platserna för problem på arbetsplatsen i kategorin som har loggats sedan en viss tidpunkt (KF-6).
+    // Frågan väljer bara ut kolumnen Location, så det som hämtas är en kort lista med texter och inga hela problem.
+    // Statusen är inget villkor: ett problem räknas oavsett om det är öppet eller stängt (beslut 41).
+    public async Task<IReadOnlyList<string>> GetLocationsLoggedSinceAsync(int workplaceId, int categoryId, DateTime sinceUtc)
+    {
+        return await _db.Issues
+            .Where(issue => issue.WorkplaceId == workplaceId
+                && issue.CategoryId == categoryId
+                && issue.CreatedAt >= sinceUtc)
+            .Select(issue => issue.Location)
+            .ToListAsync();
+    }
+
     // Sparar ett nytt problem (US-1.1).
     public async Task AddAsync(Issue issue)
     {

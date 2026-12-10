@@ -24,6 +24,15 @@ public class IssueConfiguration : IEntityTypeConfiguration<Issue>
             .HasConversion<string>()
             .HasMaxLength(30);
 
+        // Versionsnumret, som Issue ökar vid varje ändring (US-1.6, fjärde kriteriet).
+        builder.Property(issue => issue.Version)
+            // Problem som fanns innan kolumnen lades till får version 1, samma som ett nytt problem.
+            .HasDefaultValue(1)
+            // "Samtidighetsmarkör": när ett problem uppdateras lägger EF Core till villkoret
+            // "WHERE Version = det värde jag läste". Har någon annan ändrat problemet under tiden träffar
+            // uppdateringen ingen rad, och EF Core kastar DbUpdateConcurrencyException i stället för att skriva över.
+            .IsConcurrencyToken();
+
         // Ett index på arbetsplats och status tillsammans. Det gör frågan
         // "alla öppna problem på min arbetsplats" snabb även när arkivet har vuxit (US-1.4).
         builder.HasIndex(issue => new { issue.WorkplaceId, issue.Status });

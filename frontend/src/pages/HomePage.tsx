@@ -2,6 +2,7 @@ import { Link } from 'react-router'
 import { useAuth } from '../auth/AuthContext.ts'
 import { ManagedWorkplaces } from './ManagedWorkplaces.tsx'
 import { OpenIssues } from './OpenIssues.tsx'
+import { PendingHandoverNotice } from './PendingHandoverNotice.tsx'
 
 // Startsidan efter inloggning. Den väljer vy efter vem som är inloggad (US-5.1):
 // personal och skiftledare har en arbetsplats och ser dess öppna problem,
@@ -25,6 +26,10 @@ export function HomePage() {
         // och knappen för att logga ett nytt. Knappen finns bara här, inte i ruttansvarigs vyer,
         // eftersom ruttansvarig inte får logga. Det är för att inte visa något som ändå nekas av API:t.
         <>
+          {/* Bara skiftledare kvitterar överlämningar (US-2.2). Rutan ritas inte för personalen,
+              så att deras startsida inte gör ett anrop som API:t ändå svarar 403 på. */}
+          {user.role === 'ShiftLeader' && <PendingHandoverNotice />}
+
           <OpenIssues workplaceId={user.workplaceId} />
           <Link className="btn" to="/logga">
             + Logga problem

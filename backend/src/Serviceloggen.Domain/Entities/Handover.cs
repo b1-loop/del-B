@@ -10,6 +10,10 @@ public class Handover
     // Längsta tillåtna kommentar. Används också för databasens kolumn och API:ts validering.
     public const int MaxCommentLength = 1000;
 
+    // Texten när någon försöker kvittera en överlämning som redan är kvitterad.
+    // Den är en konstant eftersom samma text används när databasen stoppar två kvitteringar i samma ögonblick.
+    public const string AlreadyAcknowledged = "Överlämningen är redan kvitterad.";
+
     // Databasens nyckel.
     public int Id { get; private set; }
 
@@ -104,7 +108,7 @@ public class Handover
         // Den första kvitteringen gäller. Annars kunde tiden skrivas över och mätvärdet bli fel.
         if (IsAcknowledged)
         {
-            throw new DomainException("Överlämningen är redan kvitterad.");
+            throw new DomainException(AlreadyAcknowledged);
         }
 
         // Kvitteringen ska visa att någon annan har tagit emot informationen.

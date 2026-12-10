@@ -415,3 +415,62 @@ a.card:focus-visible {
   gap: 4px;
   overflow-wrap: anywhere;
 }
+
+/* Länkarna till problemen i en överlämning. De får sidans accentfärg i stället för webbläsarens blå. */
+.handover-list a {
+  color: var(--accent);
+}
+
+/* En överlämning på sidan Överlämning: en ruta med avsändare, kommentar, problem och antingen
+   knappen "Kvittera" eller beskedet om kvitteringen. Raderna läggs under varandra. */
+.handover-card {
+  display: grid;
+  gap: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+}
+
+.handover-card small {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+/* Beskedet om kvitteringen. Grönt när någon har kvitterat, gult medan överlämningen väntar. */
+.ack {
+  margin: 0;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.ack.done {
+  color: var(--green);
+}
+
+.ack.waiting {
+  color: var(--amber);
+}
+
+/* Rutan på startsidan om att en överlämning väntar. Den är en länk, så den får vanlig textfärg
+   och ingen understrykning, och en gul kant: något väntar på dig, men det är ingen varning. */
+.notice-link {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  font-weight: 600;
+  border-left-color: var(--amber);
+}
+
+.notice-link:hover,
+.notice-link:focus-visible {
+  outline: 2px solid var(--buoy);
+  outline-offset: 2px;
+}
+
+/* En länk inne i en dämpad textrad, t.ex. "Öppna Överlämning". Den får sidans accentfärg
+   i stället för webbläsarens blå. */
+.empty a {
+  color: var(--accent);
+  font-weight: 600;
+}

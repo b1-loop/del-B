@@ -20,6 +20,13 @@ public class HandoverService
     // Samma text oavsett om skiftet saknas eller är någon annans, så att svaret inte avslöjar vilka skift som finns.
     private const string NotYourShift = "Du har inte behörighet att lämna över det här skiftet.";
 
+    // Hur många av de egna överlämningarna som visas. Vyn är till för att se om den senaste är kvitterad,
+    // inte för att bläddra i gamla. Fem räcker för de senaste dygnens skift.
+    public const int MaxSentHandovers = 5;
+
+    // Samma text oavsett om överlämningen saknas eller är riktad till någon annan.
+    private const string NotYourHandover = "Du har inte behörighet att kvittera den här överlämningen.";
+
     // Texten när ett skift redan är överlämnat. Den är "public" eftersom HandoverRepository använder samma text
     // när databasen stoppar en andra överlämning som kom i exakt samma ögonblick som den första.
     public const string AlreadyHandedOver = "Skiftet är redan överlämnat.";
@@ -88,6 +95,65 @@ public class HandoverService
         await _handovers.AddAsync(handover);
 
         return handover.Id;
+    }
+
+    // Hämtar överlämningarna som väntar på att användaren ska kvittera dem (US-2.2, UC-4 steg 1 och 2).
+    // En tom lista betyder att inget väntar. Det är inget fel.
+    // Kastar ForbiddenException för alla andra roller än skiftledare (behörighetsmatrisen: bara skiftledare kvitterar).
+    public async Task<IReadOnlyList<HandoverDetails>> GetPendingAsync(CurrentUser user)
+    {
+        // Rollen står i token, så kontrollen kräver ingen fråga till databasen.
+        if (user.Role != UserRole.ShiftLeader)
+        {
+            throw new ForbiddenException(OnlyShiftLeaders);
+        }
+
+        // Vem frågan gäller kommer från token. Anropet har inget id att byta ut,
+        // så ingen kan be om någon annans överlämningar.
+        return await _handovers.GetPendingForAsync(user.Id, user.WorkplaceId);
+    }
+
+    // Hämtar användarens egna senaste överlämningar, nyast först (US-2.2, andra kriteriet).
+    // Där ser den som lämnade över om överlämningen är kvitterad, av vem och när.
+    // Listan hänger inte på att skiftet pågår: den som lämnade över vid skiftets slut ska kunna se
+    // kvitteringen även efter att skiftet är över.
+    // Kastar ForbiddenException för alla andra roller än skiftledare.
+    public async Task<IReadOnlyList<HandoverDetails>> GetSentAsync(CurrentUser user)
+    {
+        if (user.Role != UserRole.ShiftLeader)
+        {
+            throw new ForbiddenException(OnlyShiftLeaders);
+        }
+
+        // Vems överlämningar det gäller kommer från token. Anropet har inget id att byta ut.
+        return await _handovers.GetSentByAsync(user.Id, MaxSentHandovers);
+    }
+
+    // Kvitterar en överlämning: sparar att användaren har läst den, och när (US-2.2, första kriteriet).
+    // Det går bra när som helst efter överlämningen, även innan det egna skiftet har börjat (beslut 48).
+    public async Task AcknowledgeAsync(CurrentUser user, int handoverId, DateTime utcNow)
+    {
+        // 1. Bara skiftledare kvitterar (behörighetsmatrisen). Rollen står i token.
+        if (user.Role != UserRole.ShiftLeader)
+        {
+            throw new ForbiddenException(OnlyShiftLeaders);
+        }
+
+        // 2. Är överlämningen riktad till användaren? Repositoryt svarar bara med den i så fall.
+        //    En överlämning som inte finns ger samma nej som en som är till någon annan.
+        var handover = await _handovers.GetAddressedToAsync(handoverId, user.Id, user.WorkplaceId);
+        if (handover is null)
+        {
+            throw new ForbiddenException(NotYourHandover);
+        }
+
+        // 3. Entiteten äger regeln för själva kvitteringen: den första gäller, och ingen kvitterar sin egen.
+        //    Bryts en regel kastar den DomainException, och ingenting sparas.
+        //    Vem som kvitterar kommer från token och tiden från servern.
+        handover.Acknowledge(user.Id, utcNow);
+
+        // 4. Först här sparas något.
+        await _handovers.SaveChangesAsync();
     }
 
     // Hämtar skiftet som användaren har just nu (UC-3, förvillkoret "har ett pågående skift").

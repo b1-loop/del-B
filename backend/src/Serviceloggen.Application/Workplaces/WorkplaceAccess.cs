@@ -53,6 +53,14 @@ public class WorkplaceAccess
         return (user.Role is UserRole.Staff or UserRole.ShiftLeader) && user.WorkplaceId == workplaceId;
     }
 
+    // Avgör om användaren får stänga problem på arbetsplatsen (KF-1, MB-1).
+    // Regeln är den snävaste av de tre: bara skiftledaren, och bara på sin egen arbetsplats.
+    // Personalen får logga och kommentera men inte stänga.
+    public bool CanClose(CurrentUser user, int workplaceId)
+    {
+        return user.Role == UserRole.ShiftLeader && user.WorkplaceId == workplaceId;
+    }
+
     // Avgör om användaren får se arbetsplatsen.
     // "switch" väljer en rad efter rollen. Understrecket sist fångar allt som inte nämns ovanför,
     // så en roll som läggs till senare nekas tills någon uttryckligen har släppt in den.

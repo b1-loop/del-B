@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Serviceloggen.Application.Abstractions;
+using Serviceloggen.Application.Exceptions;
 using Serviceloggen.Domain.Entities;
 using Serviceloggen.Domain.Enums;
 using Serviceloggen.Infrastructure.Persistence;
@@ -104,7 +105,8 @@ public class IssueVersionTests : IAsyncLifetime
 
         // Den andra stänger, utan att ha sett kommentaren, och försöker spara.
         seenBySecond!.Close(_staffId, IssueStatus.CannotBeResolvedOnBoard, "Går inte att laga.", DateTime.UtcNow);
-        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync());
+        // Repositoryt gör om EF Cores fel till ConflictException, som Application känner till och API:t svarar 409 på.
+        await Assert.ThrowsAsync<ConflictException>(() => second.SaveChangesAsync());
 
         // I databasen är problemet fortfarande öppet, med den första användarens kommentar och version 2.
         await using var checkScope = _factory.Services.CreateAsyncScope();

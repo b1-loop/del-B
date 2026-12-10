@@ -702,6 +702,178 @@ public class IssueServiceTests
         Assert.Equal(0, _issues.SaveCount);
     }
 
+    // ---- Stänga ett problem (US-1.6, MB-1) ----
+
+    // Anton är skiftledare på fartyget. Ett nytt problem har version 1, så det är den han har sett.
+    private static readonly CurrentUser Anton = new(Id: 8, UserRole.ShiftLeader, WorkplaceId: ShipId);
+    private static readonly CloseIssueRequest ValidClose = new(IssueStatus.Resolved, "Bytte låscylinder.", Version: 1);
+
+    // US-1.6, första och andra kriteriet: skiftledaren stänger med en kommentar, som Åtgärdad eller
+    // Kan inte åtgärdas ombord. Problemet får den statusen, kommentaren hamnar i historiken och allt sparas.
+    [Theory]
+    [InlineData(IssueStatus.Resolved)]
+    [InlineData(IssueStatus.CannotBeResolvedOnBoard)]
+    public async Task CloseIssue_ShiftLeaderOnOwnWorkplace_ClosesWithStatusCommentUserAndTime(IssueStatus status)
+    {
+        var issue = AddOpenIssueOnShip();
+
+        await _service.CloseIssueAsync(Anton, OpenShipIssueId, new CloseIssueRequest(status, "  Bytte låscylinder.  ", Version: 1), Now);
+
+        Assert.Equal(status, issue.Status);
+        Assert.Equal(Anton.Id, issue.ClosedById);
+        Assert.Equal(Now, issue.ClosedAt);
+
+        var closing = issue.Events.Last();
+        Assert.Equal(IssueEventType.Closed, closing.Type);
+        Assert.Equal(status, closing.ToStatus);
+        Assert.Equal("Bytte låscylinder.", closing.Comment);
+        Assert.Equal(Anton.Id, closing.UserId);
+        Assert.Equal(1, _issues.SaveCount);
+    }
+
+    // MB-1: personal får inte stänga, inte ens på sin egen arbetsplats. Problemet är fortfarande öppet.
+    [Fact]
+    public async Task CloseIssue_StaffOnOwnWorkplace_ThrowsForbiddenAndIssueStaysOpen()
+    {
+        var issue = AddOpenIssueOnShip();
+        var ida = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.CloseIssueAsync(ida, OpenShipIssueId, ValidClose, Now));
+
+        Assert.Equal(IssueStatus.Open, issue.Status);
+        Assert.Single(issue.Events);
+        Assert.Equal(0, _issues.SaveCount);
+    }
+
+    // Behörighetsmatrisen: en skiftledare på en annan arbetsplats får inte stänga, och inte ruttansvarig eller admin.
+    [Theory]
+    [InlineData(UserRole.ShiftLeader, TerminalId)]
+    [InlineData(UserRole.RouteManager, null)]
+    [InlineData(UserRole.Admin, null)]
+    public async Task CloseIssue_AnyoneButTheShiftLeaderOfTheWorkplace_ThrowsForbiddenAndIssueStaysOpen(UserRole role, int? workplaceId)
+    {
+        var issue = AddOpenIssueOnShip();
+        _workplaces.AddManagedWorkplace(ShipId, SaraId);
+        var user = new CurrentUser(SaraId, role, workplaceId);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.CloseIssueAsync(user, OpenShipIssueId, ValidClose, Now));
+
+        Assert.Equal(IssueStatus.Open, issue.Status);
+        Assert.Equal(0, _issues.SaveCount);
+    }
+
+    // Ett problem som inte finns ger samma nej, med samma text, som ett problem användaren inte får stänga.
+    [Fact]
+    public async Task CloseIssue_IssueDoesNotExist_ThrowsSameForbiddenAsForStaff()
+    {
+        AddOpenIssueOnShip();
+        var ida = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
+
+        var missing = await Assert.ThrowsAsync<ForbiddenException>(() => _service.CloseIssueAsync(ida, 999, ValidClose, Now));
+        var notAllowed = await Assert.ThrowsAsync<ForbiddenException>(() => _service.CloseIssueAsync(ida, OpenShipIssueId, ValidClose, Now));
+
+        Assert.Equal(notAllowed.Message, missing.Message);
+    }
+
+    // US-1.6, tredje kriteriet: utan kommentar nekas stängningen, med en text som ber om vad som gjordes.
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)]
+    public async Task CloseIssue_EmptyComment_ThrowsDomainExceptionAndIssueStaysOpen(string? comment)
+    {
+        var issue = AddOpenIssueOnShip();
+
+        var exception = await Assert.ThrowsAsync<DomainException>(
+            () => _service.CloseIssueAsync(Anton, OpenShipIssueId, ValidClose with { Comment = comment }, Now));
+
+        Assert.Equal("Skriv vad som gjordes innan problemet stängs.", exception.Message);
+        Assert.Equal(IssueStatus.Open, issue.Status);
+        Assert.Equal(0, _issues.SaveCount);
+    }
+
+    // Ett problem kan bara stängas som Åtgärdad eller Kan inte åtgärdas ombord. "Öppen" och en saknad status nekas.
+    [Theory]
+    [InlineData(IssueStatus.Open)]
+    [InlineData(null)]
+    public async Task CloseIssue_StatusIsOpenOrMissing_ThrowsDomainExceptionAndIssueStaysOpen(IssueStatus? status)
+    {
+        var issue = AddOpenIssueOnShip();
+
+        await Assert.ThrowsAsync<DomainException>(
+            () => _service.CloseIssueAsync(Anton, OpenShipIssueId, ValidClose with { Status = status }, Now));
+
+        Assert.Equal(IssueStatus.Open, issue.Status);
+        Assert.Equal(0, _issues.SaveCount);
+    }
+
+    // US-1.6, fjärde kriteriet: Anton tittar på version 1. Under tiden kommenterar Ida, och problemet får version 2.
+    // När Anton stänger nekas det med ConflictException, och problemet är fortfarande öppet med Idas kommentar kvar.
+    [Fact]
+    public async Task CloseIssue_SomeoneElseCommentedMeanwhile_ThrowsConflictAndIssueStaysOpen()
+    {
+        var issue = AddOpenIssueOnShip();
+        issue.AddComment(userId: 7, "Tekniker är redan här.", Now.AddMinutes(-5));
+
+        await Assert.ThrowsAsync<ConflictException>(() => _service.CloseIssueAsync(Anton, OpenShipIssueId, ValidClose, Now));
+
+        Assert.Equal(IssueStatus.Open, issue.Status);
+        Assert.Equal(2, issue.Events.Count);
+        Assert.Equal(0, _issues.SaveCount);
+    }
+
+    // Efter att ha läst det senaste läget (version 2) kan Anton försöka igen, och då går det.
+    [Fact]
+    public async Task CloseIssue_RetryWithTheLatestVersion_Closes()
+    {
+        var issue = AddOpenIssueOnShip();
+        issue.AddComment(userId: 7, "Tekniker är redan här.", Now.AddMinutes(-5));
+
+        await _service.CloseIssueAsync(Anton, OpenShipIssueId, ValidClose with { Version = issue.Version }, Now);
+
+        Assert.Equal(IssueStatus.Resolved, issue.Status);
+        Assert.Equal(1, _issues.SaveCount);
+    }
+
+    // Ett anrop utan version nekas. Utan den går det inte att veta vilket läge användaren tittade på.
+    [Fact]
+    public async Task CloseIssue_VersionIsMissing_ThrowsDomainExceptionAndIssueStaysOpen()
+    {
+        var issue = AddOpenIssueOnShip();
+
+        await Assert.ThrowsAsync<DomainException>(
+            () => _service.CloseIssueAsync(Anton, OpenShipIssueId, ValidClose with { Version = null }, Now));
+
+        Assert.Equal(IssueStatus.Open, issue.Status);
+    }
+
+    // Behörigheten avgörs före allt annat: personal får 403 även med fel version och tom kommentar (MB-1, beslut 38).
+    [Fact]
+    public async Task CloseIssue_StaffWithInvalidRequest_ThrowsForbiddenNotConflictOrDomainException()
+    {
+        AddOpenIssueOnShip();
+        var ida = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
+
+        await Assert.ThrowsAsync<ForbiddenException>(
+            () => _service.CloseIssueAsync(ida, OpenShipIssueId, new CloseIssueRequest(null, "", Version: 99), Now));
+    }
+
+    // Två skiftledare stänger samma problem. Den som kommer sist tittar på en gammal version och får ConflictException.
+    // Den första stängningen står kvar orörd.
+    [Fact]
+    public async Task CloseIssue_AlreadyClosedBySomeoneElse_ThrowsConflictAndKeepsFirstClosing()
+    {
+        var issue = AddOpenIssueOnShip();
+        await _service.CloseIssueAsync(Anton, OpenShipIssueId, ValidClose, Now);
+
+        var second = new CloseIssueRequest(IssueStatus.CannotBeResolvedOnBoard, "Går inte att laga.", Version: 1);
+        await Assert.ThrowsAsync<ConflictException>(() => _service.CloseIssueAsync(Anton, OpenShipIssueId, second, Now.AddMinutes(1)));
+
+        Assert.Equal(IssueStatus.Resolved, issue.Status);
+        Assert.Equal(Now, issue.ClosedAt);
+        Assert.Equal(1, _issues.SaveCount);
+    }
+
     // Låtsasversion av ICategoryRepository med en enda kategori, Hytt.
     private class FakeCategoryRepository : ICategoryRepository
     {

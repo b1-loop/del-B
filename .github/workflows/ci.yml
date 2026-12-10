@@ -1,5 +1,7 @@
-# CI för Serviceloggen: bygger och testar backend, och lintar, testar och bygger frontend.
-# Syftet är att ingen ändring ska komma in i main utan att ha byggts och testats.
+# CI och CD för Serviceloggen.
+# CI: bygger och testar backend, och lintar, testar och bygger frontend. Syftet är att ingen ändring
+# ska komma in i main utan att ha byggts och testats.
+# CD: när main har ändrats och båda testjobben är gröna startas en driftsättning hos Render.
 
 # Namnet som visas på fliken Actions och på varje PR.
 name: CI
@@ -92,3 +94,35 @@ jobs:
       # Ett typfel gör att steget, och därmed jobbet, blir rött.
       - name: Bygg
         run: npm run build
+
+  deploy:
+    # CD: sätter det som just har testats i drift hos Render.
+    name: Driftsätt hos Render
+    # "needs" gör att jobbet väntar på de två testjobben. Blir något av dem rött körs det här aldrig,
+    # så en ändring som inte klarar testerna kommer inte ut.
+    needs: [backend, frontend]
+    # Bara när något har kommit in i main. På en PR körs testjobben, men ingenting driftsätts.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    steps:
+      # En deploy hook är en hemlig adress hos Render. Den som anropar den startar en driftsättning av tjänsten.
+      # Adresserna ligger som GitHub Secrets och står aldrig i repot. "secrets.NAMN" hämtar värdet,
+      # och GitHub döljer det i loggen. Värdet läggs i en miljövariabel i stället för direkt i kommandot,
+      # så att det inte syns i kommandoraden.
+      - name: Starta driftsättning av API:t
+        env:
+          DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_API }}
+        # Saknas hemligheten stannar steget med ett tydligt fel i stället för att anropa en tom adress.
+        # curl anropar adressen. --fail gör att ett felsvar från Render (t.ex. 401 eller 404) gör steget rött.
+        # --output /dev/null slänger svaret, --silent tar bort förloppsraden och --show-error visar ändå fel.
+        run: |
+          if [ -z "$DEPLOY_HOOK" ]; then echo "Hemligheten RENDER_DEPLOY_HOOK_API saknas."; exit 1; fi
+          curl --fail --silent --show-error --output /dev/null --max-time 60 "$DEPLOY_HOOK"
+
+      - name: Starta driftsättning av frontend
+        env:
+          DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_WEB }}
+        run: |
+          if [ -z "$DEPLOY_HOOK" ]; then echo "Hemligheten RENDER_DEPLOY_HOOK_WEB saknas."; exit 1; fi
+          curl --fail --silent --show-error --output /dev/null --max-time 60 "$DEPLOY_HOOK"

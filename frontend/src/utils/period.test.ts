@@ -15,6 +15,10 @@ describe('periodStart', () => {
     expect(periodStart('month', now)).toBe('2026-11-10T09:30:00.000Z')
   })
 
+  it('ger 90 dagar tidigare för "90 dagar"', () => {
+    expect(periodStart('quarter', now)).toBe('2026-09-11T09:30:00.000Z')
+  })
+
   it('ger null för "Allt", så att ingen gräns skickas', () => {
     expect(periodStart('all', now)).toBeNull()
   })

@@ -41,6 +41,8 @@ export type WorkplaceSummary = {
   id: number
   name: string
   type: WorkplaceType
+  // Rutten som arbetsplatsen ligger på. Id:t används för att öppna ruttens mönstervy (US-3.2).
+  routeId: number
   routeName: string
   openIssueCount: number
 }

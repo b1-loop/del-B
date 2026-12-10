@@ -34,9 +34,22 @@ builder.Services
 // Den innehåller lösenordet och får därför aldrig stå i koden eller i appsettings.json.
 // "??" betyder "om värdet saknas": då vägrar appen starta och säger varför,
 // i stället för att krascha senare vid första anropet mot databasen.
-var connectionString = builder.Configuration.GetConnectionString("Default")
-    ?? throw new InvalidOperationException(
-        "Anslutningssträngen 'ConnectionStrings:Default' saknas. Sätt den med user secrets lokalt eller som miljövariabel i drift.");
+var connectionString = builder.Configuration.GetConnectionString("Default");
+
+// I drift (Render) kommer adressen i stället i miljövariabeln DATABASE_URL, skriven som en webbadress:
+// postgresql://användare:lösenord@värd/databas. PostgresUrl gör om den till formatet ovan.
+// Finns båda gäller ConnectionStrings:Default, så att den lokala uppsättningen aldrig ändras av misstag.
+// En tom text räknas som att inställningen saknas.
+if (string.IsNullOrWhiteSpace(connectionString) && builder.Configuration["DATABASE_URL"] is { Length: > 0 } databaseUrl)
+{
+    connectionString = PostgresUrl.ToConnectionString(databaseUrl);
+}
+
+if (string.IsNullOrWhiteSpace(connectionString))
+{
+    throw new InvalidOperationException(
+        "Anslutningen till databasen saknas. Sätt 'ConnectionStrings:Default' med user secrets lokalt, eller miljövariabeln DATABASE_URL i drift.");
+}
 
 // Läser avsnittet "Jwt" ur inställningarna och fyller ett JwtSettings-objekt med värdena.
 // Get<JwtSettings>() matchar namnen: "Jwt:Issuer" hamnar i egenskapen Issuer och så vidare.

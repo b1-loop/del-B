@@ -6,6 +6,7 @@ import type { WorkplaceSummary, WorkplaceType } from '../api/workplaces.ts'
 import { useAuth } from '../auth/AuthContext.ts'
 import { ErrorMessage } from '../components/ErrorMessage.tsx'
 import { Loading } from '../components/Loading.tsx'
+import { distinctRoutes } from '../utils/patterns.ts'
 
 // Samma tre lägen som i OpenIssues: laddar, fel eller klar. Listan finns bara i läget "ready".
 type ViewState =
@@ -92,6 +93,14 @@ export function ManagedWorkplaces() {
           ))}
         </ul>
       )}
+
+      {/* En knapp per rutt till mönstervyn (US-3.2). En ruttansvarig kan ha flera rutter, och mönstren visas per rutt.
+          Bara ruttansvarig ser den här vyn, och API:t nekar alla andra som skriver adressen. */}
+      {distinctRoutes(workplaces).map((route) => (
+        <Link key={route.id} className="btn ghost" to={`/rutter/${route.id}/monster`}>
+          Mönster: {route.name}
+        </Link>
+      ))}
 
       <p className="empty">Du ser alla arbetsplatser på dina rutter. Det är bara skiftledaren på plats som kan stänga ett problem.</p>
     </>

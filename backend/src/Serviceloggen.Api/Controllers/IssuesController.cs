@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Serviceloggen.Api.Auth;
+using Serviceloggen.Api.Contracts;
 using Serviceloggen.Application.Issues;
 
 namespace Serviceloggen.Api.Controllers;
@@ -48,24 +49,9 @@ public class IssuesController : ControllerBase
     [HttpGet("search")]
     public async Task<IActionResult> Search([FromQuery] int workplaceId, [FromQuery] string? q, [FromQuery] DateTime? from)
     {
-        var hits = await _issueService.SearchClosedIssuesAsync(User.ToCurrentUser(), workplaceId, q, ToUtc(from));
+        var hits = await _issueService.SearchClosedIssuesAsync(User.ToCurrentUser(), workplaceId, q, QueryDates.ToUtc(from));
 
         return Ok(hits);
-    }
-
-    // Gör om ett datum ur adressen till en tid som uttryckligen är i UTC, vilket PostgreSQL kräver.
-    // Ett datum utan tidszon, som "2025-12-10", saknar uppgift om vilken klocka det gäller (Kind är Unspecified).
-    // Det tolkas som UTC, eftersom API:t räknar all tid i UTC. Ett datum med tidszon räknas om till UTC.
-    private static DateTime? ToUtc(DateTime? value)
-    {
-        if (value is null)
-        {
-            return null;
-        }
-
-        return value.Value.Kind == DateTimeKind.Unspecified
-            ? DateTime.SpecifyKind(value.Value, DateTimeKind.Utc)
-            : value.Value.ToUniversalTime();
     }
 
     // POST /api/issues/{id}/comments

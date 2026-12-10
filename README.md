@@ -9,7 +9,14 @@ Serviceloggen är en mobilanpassad webbapp där personalen loggar service- och k
 | **Del A – analys, design och plan** | https://github.com/b1-loop/del-A |
 | **Klickbar prototyp (Del A)** | https://b1-loop.github.io/del-A/docs/05-design/ |
 | **GitHub Project** | https://github.com/users/b1-loop/projects/15 |
-| **Driftsatt app** | Kommer |
+| **Driftsatt app** | https://serviceloggen-web.onrender.com |
+
+## Driftsatt app
+Appen körs hos [Render](https://render.com) på gratisnivån: https://serviceloggen-web.onrender.com
+
+- **Första sidan kan ta ungefär en minut.** En tjänst på gratisnivån somnar efter 15 minuter utan trafik och startas igen vid nästa besök. Det gäller både appen och API:t, så även den första inloggningen kan dröja.
+- **Databasen innehåller bara påhittad testdata** och fylls automatiskt när den är tom.
+- Driftmiljön beskrivs i [`render.yaml`](render.yaml): en PostgreSQL-databas, API:t och frontend. Inga hemligheter står i repot. De skapas eller skrivs in hos Render (beslut 60 i [`docs/beslut.md`](docs/beslut.md)).
 
 ## Teknik
 | Del | Val |
@@ -17,7 +24,7 @@ Serviceloggen är en mobilanpassad webbapp där personalen loggar service- och k
 | Backend | .NET 10 Web API, Clean Architecture |
 | Databas | PostgreSQL med Entity Framework Core |
 | Frontend | React + TypeScript |
-| Drift | Docker och GitHub Actions |
+| Drift | Docker, Render och GitHub Actions |
 
 README:n fylls på under bygget med testkonton, hur man kör lokalt och mätvärden.
 

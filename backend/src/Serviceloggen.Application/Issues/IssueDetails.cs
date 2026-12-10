@@ -1,0 +1,44 @@
+using Serviceloggen.Domain.Enums;
+
+namespace Serviceloggen.Application.Issues;
+
+// Ett enskilt problem med sin historik, så som detaljvyn visar det (wireframe V4).
+// Det här är en läsmodell, precis som OpenIssueItem: en färdig sammanställning från flera tabeller
+// (problem, arbetsplats, kategori, användare och händelser). Den har inga regler och sparas aldrig.
+// Listan över öppna problem har bara det ett kort behöver. Här finns också beskrivningen och historiken.
+public record IssueDetails(
+    // Problemets id.
+    int Id,
+    // Arbetsplatsen som problemet hör till. Det är det här värdet som avgör vem som får läsa problemet (MB-3).
+    int WorkplaceId,
+    // Arbetsplatsens namn, t.ex. "M/S Nordvåg". Visas i rubriken.
+    string WorkplaceName,
+    // Var problemet finns, t.ex. "Hytt 7312".
+    string Location,
+    // Kategorins namn, t.ex. "Hytt".
+    string CategoryName,
+    // Beskrivningen som den som loggade skrev.
+    string Description,
+    // Öppen, Åtgärdad eller Kan inte åtgärdas ombord.
+    IssueStatus Status,
+    // Sant om problemet är återkommande (KF-6).
+    bool IsRecurring,
+    // Namnet på den som loggade.
+    string CreatedByName,
+    // När problemet loggades, i UTC.
+    DateTime CreatedAt,
+    // Historiken, äldst först: först "loggade", sedan kommentarer och till sist en eventuell stängning.
+    IReadOnlyList<IssueHistoryItem> History);
+
+// En rad i historiken: vem som gjorde vad och när, t.ex. "19:40 Ida: tekniker kallad".
+public record IssueHistoryItem(
+    // Skapad, Kommentar eller Stängd.
+    IssueEventType Type,
+    // Statusen som problemet fick genom händelsen. Saknas för en vanlig kommentar.
+    IssueStatus? ToStatus,
+    // Kommentaren. Saknas för händelsen "Skapad".
+    string? Comment,
+    // Namnet på den som gjorde händelsen.
+    string UserName,
+    // När det hände, i UTC.
+    DateTime At);

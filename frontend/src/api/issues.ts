@@ -1,0 +1,54 @@
+import { api } from './client.ts'
+
+// Anropet som gäller ett enskilt problem, och typerna för dess svar.
+// Typerna speglar backendens IssueDetails och IssueHistoryItem. Ändras de där ska de ändras här.
+
+// Problemets status. Stavningen måste vara exakt som i backendens IssueStatus.
+export type IssueStatus = 'Open' | 'Resolved' | 'CannotBeResolvedOnBoard'
+
+// Vad som hände i en rad i historiken. Stavningen måste vara exakt som i backendens IssueEventType.
+export type IssueEventType = 'Created' | 'Comment' | 'Closed'
+
+// En rad i historiken: vem som gjorde vad och när.
+export type IssueHistoryItem = {
+  type: IssueEventType
+  // Statusen som problemet fick genom händelsen. null för en vanlig kommentar.
+  toStatus: IssueStatus | null
+  // Kommentaren. null för händelsen "Created".
+  comment: string | null
+  userName: string
+  // När det hände, som text i UTC.
+  at: string
+}
+
+// Svaret från GET /api/issues/{id}: ett problem med sin historik, äldsta händelsen först.
+export type IssueDetails = {
+  id: number
+  // Arbetsplatsen som problemet hör till. Används för länken tillbaka till arbetsplatsens lista.
+  workplaceId: number
+  workplaceName: string
+  location: string
+  categoryName: string
+  description: string
+  status: IssueStatus
+  isRecurring: boolean
+  createdByName: string
+  // När problemet loggades, som text i UTC.
+  createdAt: string
+  history: IssueHistoryItem[]
+}
+
+// Statusen på svenska, för visning. Record<IssueStatus, string> betyder "en text för varje status",
+// så TypeScript säger ifrån om en status läggs till utan att få en text här.
+export const statusLabels: Record<IssueStatus, string> = {
+  Open: 'Öppen',
+  Resolved: 'Åtgärdad',
+  CannotBeResolvedOnBoard: 'Kan inte åtgärdas ombord',
+}
+
+// Hämtar ett problem med sin historik.
+// Ger 403 (ett ApiError) om problemet hör till en arbetsplats som användaren inte får se,
+// och samma 403 om problemet inte finns. Det är API:t som avgör det, inte den här koden (MB-3).
+export function getIssue(issueId: number): Promise<IssueDetails> {
+  return api<IssueDetails>(`/issues/${issueId}`)
+}

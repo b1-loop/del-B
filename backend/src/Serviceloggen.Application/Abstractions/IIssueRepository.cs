@@ -12,4 +12,10 @@ public interface IIssueRepository
     // Metoden kontrollerar inte vem som frågar. Det gör användningsfallet innan den anropas (US-5.2).
     // IReadOnlyList betyder att den som får listan kan läsa den men inte lägga till eller ta bort rader.
     Task<IReadOnlyList<OpenIssueItem>> GetOpenByWorkplaceAsync(int workplaceId);
+
+    // Hämtar ett problem med sin historik, äldsta händelsen först (wireframe V4).
+    // Både öppna och stängda problem går att hämta, eftersom inget raderas (KF-4).
+    // Svaret är null om det inte finns något problem med det id:t. "?" efter typen säger just det.
+    // Metoden kontrollerar inte vem som frågar. Det gör användningsfallet innan svaret lämnas ut (MB-3).
+    Task<IssueDetails?> GetDetailsAsync(int issueId);
 }

@@ -119,6 +119,113 @@ public class IssueRepositoryTests
         Assert.Empty(list);
     }
 
+    // Wireframe V4: ett problem hämtas med namn i stället för id-nummer, och med hela sin historik i tidsordning.
+    [Fact]
+    public async Task GetDetails_OpenIssueWithComment_ReturnsIssueAndHistoryOldestFirst()
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var issues = scope.ServiceProvider.GetRequiredService<IIssueRepository>();
+        var shipId = await GetWorkplaceIdAsync(scope, WorkplaceType.Ship);
+        var issueId = await GetIssueIdAsync(scope, "Hytt 7312", IssueStatus.Open);
+
+        // När: det öppna problemet i hytt 7312 hämtas.
+        var details = await issues.GetDetailsAsync(issueId);
+
+        // Så: problemets egna uppgifter är med, och arbetsplatsen som avgör vem som får läsa det.
+        Assert.NotNull(details);
+        Assert.Equal(issueId, details.Id);
+        Assert.Equal(shipId, details.WorkplaceId);
+        Assert.Equal("M/S Nordvåg", details.WorkplaceName);
+        Assert.Equal("Hytt 7312", details.Location);
+        Assert.Equal("Hytt", details.CategoryName);
+        Assert.Equal("Låset på hyttdörren går inte att låsa inifrån.", details.Description);
+        Assert.Equal(IssueStatus.Open, details.Status);
+        Assert.True(details.IsRecurring);
+        Assert.Equal("Ida", details.CreatedByName);
+        Assert.Equal(DateTimeKind.Utc, details.CreatedAt.Kind);
+
+        // Så: historiken har två rader, äldst först: Ida loggade, sedan kommenterade Anton.
+        Assert.Equal(2, details.History.Count);
+
+        var created = details.History[0];
+        Assert.Equal(IssueEventType.Created, created.Type);
+        Assert.Equal(IssueStatus.Open, created.ToStatus);
+        Assert.Null(created.Comment);
+        Assert.Equal("Ida", created.UserName);
+        Assert.Equal(details.CreatedAt, created.At);
+
+        var comment = details.History[1];
+        Assert.Equal(IssueEventType.Comment, comment.Type);
+        Assert.Null(comment.ToStatus);
+        Assert.Equal("Tekniker kallad. Gästen har fått byta hytt.", comment.Comment);
+        Assert.Equal("Anton", comment.UserName);
+        Assert.True(created.At < comment.At);
+    }
+
+    // KF-4: inget raderas. Ett stängt problem går fortfarande att hämta, och stängningen är sista raden i historiken.
+    [Fact]
+    public async Task GetDetails_ClosedIssue_ReturnsItWithClosingEventLast()
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var issues = scope.ServiceProvider.GetRequiredService<IIssueRepository>();
+        var issueId = await GetIssueIdAsync(scope, "Lounge däck 9", IssueStatus.Resolved);
+
+        var details = await issues.GetDetailsAsync(issueId);
+
+        Assert.NotNull(details);
+        Assert.Equal(IssueStatus.Resolved, details.Status);
+
+        var closing = details.History[^1];
+        Assert.Equal(IssueEventType.Closed, closing.Type);
+        Assert.Equal(IssueStatus.Resolved, closing.ToStatus);
+        Assert.Equal("Routern startades om. Nätet fungerar igen.", closing.Comment);
+        Assert.Equal("Anton", closing.UserName);
+    }
+
+    // Två problem på samma plats blandas inte ihop: det stängda i hytt 7312 har sin egen historik.
+    [Fact]
+    public async Task GetDetails_TwoIssuesAtSameLocation_KeepSeparateHistories()
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var issues = scope.ServiceProvider.GetRequiredService<IIssueRepository>();
+        var openId = await GetIssueIdAsync(scope, "Hytt 7312", IssueStatus.Open);
+        var closedId = await GetIssueIdAsync(scope, "Hytt 7312", IssueStatus.Resolved);
+
+        var open = await issues.GetDetailsAsync(openId);
+        var closed = await issues.GetDetailsAsync(closedId);
+
+        // Så: det öppna har ingen stängning i sin historik, och det stängda har ingen kommentar om tekniker.
+        Assert.NotNull(open);
+        Assert.NotNull(closed);
+        Assert.DoesNotContain(open.History, item => item.Type == IssueEventType.Closed);
+        Assert.DoesNotContain(closed.History, item => item.Type == IssueEventType.Comment);
+        Assert.Equal("Låset smordes och fungerade vid kontroll.", closed.History[^1].Comment);
+    }
+
+    // Ett id som inte finns ger null och inget fel. Vad som ska hända då bestämmer användningsfallet.
+    [Fact]
+    public async Task GetDetails_UnknownIssue_ReturnsNull()
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var issues = scope.ServiceProvider.GetRequiredService<IIssueRepository>();
+
+        var details = await issues.GetDetailsAsync(issueId: 999_999);
+
+        Assert.Null(details);
+    }
+
+    // Hjälpmetod: slår upp id för ett problem i seed-datan på plats och status.
+    // Bara problem på M/S Nordvåg räknas, eftersom andra testklasser kan ha lagt in egna problem på andra arbetsplatser.
+    private static async Task<int> GetIssueIdAsync(AsyncServiceScope scope, string location, IssueStatus status)
+    {
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var shipId = await GetWorkplaceIdAsync(scope, WorkplaceType.Ship);
+        return await db.Issues
+            .Where(issue => issue.WorkplaceId == shipId && issue.Location == location && issue.Status == status)
+            .Select(issue => issue.Id)
+            .SingleAsync();
+    }
+
     // Hjälpmetod: slår upp id för fartyget eller terminalen i seed-datan.
     // Id-numren delas ut av databasen, så testerna ska inte anta att fartyget har id 1.
     private static async Task<int> GetWorkplaceIdAsync(AsyncServiceScope scope, WorkplaceType type)

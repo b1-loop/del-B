@@ -171,6 +171,99 @@ public class RecurringIssueTests : IAsyncLifetime
         Assert.True(await IsRecurringAsync(client, issueId));
     }
 
+    // ---- US-3.1: storyns egna kriterier, och hur många gånger problemet har loggats ----
+
+    // US-3.1, första kriteriet: hytten stängdes för 12 dagar sedan. När samma kategori och plats loggas igen
+    // märks det nya problemet som återkommande, och det har loggats 2 gånger.
+    [Fact]
+    public async Task LogIssue_EarlierIssueWasClosedTwelveDaysAgo_IsRecurringAndLoggedTwice()
+    {
+        var closedAt = DateTime.UtcNow.AddDays(-12);
+        await AddEarlierIssueAsync(_shipId, "Hytt", "Återhytt 509", closedAt.AddHours(-1), close: true);
+        var client = await _factory.CreateClientForAsync(TestStaffNumber);
+
+        var issueId = await LogAsync(client, "Hytt", "Återhytt 509");
+
+        var issue = await client.GetFromJsonAsync<JsonElement>($"/api/issues/{issueId}");
+        Assert.True(issue.GetProperty("isRecurring").GetBoolean());
+        Assert.Equal(2, issue.GetProperty("timesLogged").GetInt32());
+    }
+
+    // US-3.1, andra kriteriet: det förra problemet stängdes för 40 dagar sedan. Det nya märks inte som återkommande,
+    // och har loggats 1 gång.
+    [Fact]
+    public async Task LogIssue_EarlierIssueWasClosedFortyDaysAgo_IsNotRecurringAndLoggedOnce()
+    {
+        var closedAt = DateTime.UtcNow.AddDays(-40);
+        await AddEarlierIssueAsync(_shipId, "Hytt", "Återhytt 510", closedAt.AddHours(-1), close: true);
+        var client = await _factory.CreateClientForAsync(TestStaffNumber);
+
+        var issueId = await LogAsync(client, "Hytt", "Återhytt 510");
+
+        var issue = await client.GetFromJsonAsync<JsonElement>($"/api/issues/{issueId}");
+        Assert.False(issue.GetProperty("isRecurring").GetBoolean());
+        Assert.Equal(1, issue.GetProperty("timesLogged").GetInt32());
+    }
+
+    // Beslut 41, och där koden skiljer sig från storyns ordalydelse: fönstret räknas från när det förra problemet
+    // LOGGADES, inte från när det stängdes. Ett problem som loggades för 35 dagar sedan och stängdes för 12 dagar sedan
+    // gör därför inte nästa problem återkommande. Testet finns för att avvikelsen ska synas, inte gömmas.
+    [Fact]
+    public async Task LogIssue_EarlierIssueLoggedThirtyFiveDaysAgoButClosedTwelveDaysAgo_IsNotRecurring()
+    {
+        await AddEarlierIssueAsync(_shipId, "Hytt", "Återhytt 511", DateTime.UtcNow.AddDays(-35), close: true, closedAt: DateTime.UtcNow.AddDays(-12));
+        var client = await _factory.CreateClientForAsync(TestStaffNumber);
+
+        var issueId = await LogAsync(client, "Hytt", "Återhytt 511");
+
+        Assert.False(await IsRecurringAsync(client, issueId));
+    }
+
+    // US-3.1, tredje kriteriet (API:ts del): ett återkommande problem säger hur många gånger samma kategori och plats
+    // har loggats. Här två gånger förut, den ena med annan stavning, plus det nya: 3 gånger.
+    // Det som inte hör dit räknas inte: en annan hytt, en annan kategori, ett annat fartyg och ett problem som är 31 dagar gammalt.
+    [Fact]
+    public async Task GetIssue_RecurringIssue_SaysHowManyTimesTheLocationHasBeenLogged()
+    {
+        var now = DateTime.UtcNow;
+        await AddEarlierIssueAsync(_shipId, "Hytt", "Återhytt 512", now.AddDays(-20), close: true);
+        await AddEarlierIssueAsync(_shipId, "Hytt", "återhytt  512", now.AddDays(-5));
+        await AddEarlierIssueAsync(_shipId, "Hytt", "Återhytt 5120", now.AddDays(-5));
+        await AddEarlierIssueAsync(_shipId, "Wifi", "Återhytt 512", now.AddDays(-5));
+        await AddEarlierIssueAsync(_otherShipId, "Hytt", "Återhytt 512", now.AddDays(-5));
+        await AddEarlierIssueAsync(_shipId, "Hytt", "Återhytt 512", now.AddDays(-31));
+        var client = await _factory.CreateClientForAsync(TestStaffNumber);
+
+        var issueId = await LogAsync(client, "Hytt", "Återhytt 512");
+
+        var issue = await client.GetFromJsonAsync<JsonElement>($"/api/issues/{issueId}");
+        Assert.True(issue.GetProperty("isRecurring").GetBoolean());
+        Assert.Equal(3, issue.GetProperty("timesLogged").GetInt32());
+    }
+
+    // Talet säger hur läget var när problemet loggades. När hytten loggas en tredje gång står det andra problemet
+    // kvar på 2 gånger, och det tredje visar 3. Det första, som inte är återkommande, visar 1.
+    [Fact]
+    public async Task GetIssue_LocationLoggedThreeTimes_EachIssueKeepsTheCountFromWhenItWasLogged()
+    {
+        var client = await _factory.CreateClientForAsync(TestStaffNumber);
+
+        var firstId = await LogAsync(client, "Hytt", "Återhytt 513");
+        var secondId = await LogAsync(client, "Hytt", "Återhytt 513");
+        var thirdId = await LogAsync(client, "Hytt", "Återhytt 513");
+
+        Assert.Equal(1, await TimesLoggedAsync(client, firstId));
+        Assert.Equal(2, await TimesLoggedAsync(client, secondId));
+        Assert.Equal(3, await TimesLoggedAsync(client, thirdId));
+    }
+
+    // Hjälpmetod: frågar API:t hur många gånger problemets kategori och plats har loggats.
+    private static async Task<int> TimesLoggedAsync(HttpClient client, int issueId)
+    {
+        var issue = await client.GetFromJsonAsync<JsonElement>($"/api/issues/{issueId}");
+        return issue.GetProperty("timesLogged").GetInt32();
+    }
+
     // Hjälpmetod: loggar ett problem genom API:t och lämnar tillbaka dess id.
     private async Task<int> LogAsync(HttpClient client, string categoryName, string location)
     {
@@ -201,8 +294,8 @@ public class RecurringIssueTests : IAsyncLifetime
     }
 
     // Hjälpmetod: lägger in ett tidigare problem direkt i databasen, med en tid i det förflutna.
-    // Med "close: true" stängs det en timme efter att det loggades.
-    private async Task AddEarlierIssueAsync(int workplaceId, string categoryName, string location, DateTime createdAt, bool close = false)
+    // Med "close: true" stängs det en timme efter att det loggades, eller vid "closedAt" om en sådan tid anges.
+    private async Task AddEarlierIssueAsync(int workplaceId, string categoryName, string location, DateTime createdAt, bool close = false, DateTime? closedAt = null)
     {
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -211,7 +304,8 @@ public class RecurringIssueTests : IAsyncLifetime
         var issue = new Issue(workplaceId, departureId: null, categoryId, _staffId, location, "Tidigare problem.", createdAt);
         if (close)
         {
-            issue.Close(_staffId, IssueStatus.Resolved, "Lagades då.", createdAt.AddHours(1));
+            // "??" betyder "om värdet till vänster saknas, ta det till höger".
+            issue.Close(_staffId, IssueStatus.Resolved, "Lagades då.", closedAt ?? createdAt.AddHours(1));
         }
 
         db.Issues.Add(issue);

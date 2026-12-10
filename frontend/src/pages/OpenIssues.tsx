@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ApiError } from '../api/client.ts'
-import { getMyWorkplace, getOpenIssues } from '../api/workplaces.ts'
+import { getOpenIssues, getWorkplace } from '../api/workplaces.ts'
 import type { OpenIssue, WorkplaceOverview } from '../api/workplaces.ts'
 import { useAuth } from '../auth/AuthContext.ts'
 import { ErrorMessage } from '../components/ErrorMessage.tsx'
@@ -14,8 +14,10 @@ type ViewState =
   | { status: 'error'; message: string }
   | { status: 'ready'; workplace: WorkplaceOverview; issues: OpenIssue[] }
 
-// Startvyn för personal och skiftledare: de öppna problemen på min arbetsplats (US-1.4, wireframe V2).
-// "workplaceId" är användarens egen arbetsplats och skickas in av HomePage.
+// De öppna problemen på en arbetsplats (US-1.4, wireframe V2).
+// För personal och skiftledare är det startvyn, med deras egen arbetsplats. Ruttansvarig öppnar samma vy
+// för en arbetsplats på sin rutt (US-5.2). "workplaceId" skickas in av sidan som visar vyn.
+// Vyn frågar inte vilken roll som tittar. Får användaren inte se arbetsplatsen svarar API:t 403, och felet visas.
 export function OpenIssues({ workplaceId }: { workplaceId: number }) {
   const { logout } = useAuth()
   const [state, setState] = useState<ViewState>({ status: 'loading' })
@@ -30,7 +32,7 @@ export function OpenIssues({ workplaceId }: { workplaceId: number }) {
 
     // Promise.all skickar båda anropen samtidigt och väntar tills båda har svarat.
     // Det går fortare än att vänta på det ena innan det andra skickas. Går ett av dem fel hamnar vi i catch.
-    Promise.all([getMyWorkplace(), getOpenIssues(workplaceId)])
+    Promise.all([getWorkplace(workplaceId), getOpenIssues(workplaceId)])
       .then(([workplace, issues]) => {
         if (!cancelled) setState({ status: 'ready', workplace, issues })
       })

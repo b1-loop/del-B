@@ -2,54 +2,65 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router'
 import { ApiError } from '../api/client.ts'
-import { getMyShift, handOver } from '../api/handovers.ts'
-import type { OngoingShift } from '../api/handovers.ts'
+import {
+  acknowledgeHandover,
+  getMyShift,
+  getPendingHandovers,
+  getSentHandovers,
+  handOver,
+} from '../api/handovers.ts'
+import type { HandoverDetails, OngoingShift } from '../api/handovers.ts'
 import { getOpenIssues } from '../api/workplaces.ts'
 import type { OpenIssue } from '../api/workplaces.ts'
 import { useAuth } from '../auth/AuthContext.ts'
 import { ErrorMessage } from '../components/ErrorMessage.tsx'
 import { Loading } from '../components/Loading.tsx'
-import { formatTime } from '../utils/time.ts'
+import { formatTime, formatWhen } from '../utils/time.ts'
 
-// Lägena som vyn kan vara i. Utöver de tre vanliga (laddar, fel, klar) finns "noShift":
-// skiftledaren har inget pågående skift. Det är inget fel, så det får en egen text och ingen röd ruta.
+// Samma tre lägen som i de andra vyerna: laddar, fel eller klar. Innehållet finns bara i läget "ready".
 type ViewState =
   | { status: 'loading' }
   // "canRetry" är falskt när API:t har nekat åtkomst, eftersom svaret då blir detsamma varje gång.
   | { status: 'error'; message: string; canRetry: boolean }
-  | { status: 'noShift' }
-  | { status: 'ready'; shift: OngoingShift; issues: OpenIssue[] }
+  | {
+      status: 'ready'
+      // Mitt pågående skift. null om jag inte har något just nu. Det är inget fel.
+      shift: OngoingShift | null
+      // De öppna problemen på skiftets arbetsplats. Tom om jag inte har något skift eller redan har lämnat över.
+      issues: OpenIssue[]
+      // Överlämningar som väntar på att jag ska kvittera dem.
+      pending: HandoverDetails[]
+      // Mina egna senaste överlämningar.
+      sent: HandoverDetails[]
+    }
 
-// Sidan på adressen /overlamning (US-2.1, wireframe V5). Skiftledaren ser de öppna problemen
-// som följer med till nästa skift, skriver en kommentar och lämnar över.
+// Sidan på adressen /overlamning (US-2.1 och US-2.2, wireframe V5). Den har tre avsnitt:
+// överlämningar som väntar på min kvittering, formuläret för att lämna över mitt skift,
+// och mina egna överlämningar med besked om de är kvitterade.
 // Vem som helst som är inloggad kan skriva adressen. Det är inget problem: API:t svarar 403
 // för alla andra roller än skiftledare, och då visas bara felmeddelandet.
 export function HandoverPage() {
   const { logout } = useAuth()
   const [state, setState] = useState<ViewState>({ status: 'loading' })
 
-  // Ett tal som ökas när skiftet ska hämtas igen. Det får useEffect nedan att köras om.
+  // Ett tal som ökas när sidan ska hämtas igen. Det får useEffect nedan att köras om.
   const [attempt, setAttempt] = useState(0)
 
-  // Hämtar skiftet och problemen när vyn visas, och igen när "attempt" ändras.
+  // Hämtar allt sidan visar när den öppnas, och igen när "attempt" ändras.
   useEffect(() => {
     // Sätts till true om vyn försvinner innan svaret kommer. Då ska svaret inte användas.
     let cancelled = false
 
-    // De två anropen görs efter varandra och inte samtidigt: det är skiftet som säger
-    // vilken arbetsplats problemen ska hämtas för.
     async function load() {
       try {
-        const shift = await getMyShift()
-        if (cancelled) return
+        // De tre anropen beror inte på varandra, så de skickas samtidigt.
+        const [shift, pending, sent] = await Promise.all([getMyShift(), getPendingHandovers(), getSentHandovers()])
 
-        if (shift === null) {
-          setState({ status: 'noShift' })
-          return
-        }
+        // Problemen hämtas efteråt, eftersom det är skiftet som säger vilken arbetsplats de ska hämtas för.
+        // De behövs bara om det finns ett skift kvar att lämna över.
+        const issues = shift !== null && !shift.isHandedOver ? await getOpenIssues(shift.workplaceId) : []
 
-        const issues = await getOpenIssues(shift.workplaceId)
-        if (!cancelled) setState({ status: 'ready', shift, issues })
+        if (!cancelled) setState({ status: 'ready', shift, issues, pending, sent })
       } catch (caught: unknown) {
         if (cancelled) return
 
@@ -77,8 +88,7 @@ export function HandoverPage() {
     setAttempt((current) => current + 1)
   }
 
-  // Hämtar skiftet igen efter en överlämning, utan att vyn byts till "Hämtar…" under tiden.
-  // Det nya svaret har isHandedOver satt, och då visar vyn att skiftet är överlämnat.
+  // Hämtar allt igen efter en överlämning eller en kvittering, utan att vyn byts till "Hämtar…" under tiden.
   function reload() {
     setAttempt((current) => current + 1)
   }
@@ -89,29 +99,164 @@ export function HandoverPage() {
         ‹ Tillbaka
       </Link>
 
-      {state.status === 'loading' && <Loading text="Hämtar ditt skift…" />}
+      {state.status === 'loading' && <Loading text="Hämtar överlämningar…" />}
 
       {state.status === 'error' && (
         <ErrorMessage message={state.message} onRetry={state.canRetry ? retry : undefined} />
       )}
 
-      {state.status === 'noShift' && (
+      {state.status === 'ready' && (
         <>
           <div className="workplace">
             <h2>Överlämning</h2>
+            {state.shift !== null && (
+              <small>
+                Ditt skift {formatTime(state.shift.startsAt)}–{formatTime(state.shift.endsAt)}
+              </small>
+            )}
           </div>
-          <p className="empty">Du har inget pågående skift just nu. Ett skift lämnas över medan det pågår.</p>
+
+          {/* Avsnitt 1: det som väntar på mig står först, eftersom någon annan väntar på svaret. */}
+          {state.pending.length > 0 && (
+            <>
+              <div className="sec">Väntar på din kvittering ({state.pending.length})</div>
+              {state.pending.map((handover) => (
+                <PendingHandover key={handover.id} handover={handover} onChanged={reload} />
+              ))}
+            </>
+          )}
+
+          {/* Avsnitt 2: lämna över mitt eget skift. */}
+          <div className="sec">Lämna över ditt skift</div>
+          {state.shift === null ? (
+            <p className="empty">Du har inget pågående skift just nu. Ett skift lämnas över medan det pågår.</p>
+          ) : state.shift.isHandedOver ? (
+            // role="status" gör att en skärmläsare läser upp beskedet när det dyker upp.
+            <p className="notice done" role="status">
+              Skiftet är överlämnat till nästa skift. Alla öppna problem följde med.
+            </p>
+          ) : (
+            <HandOverForm shift={state.shift} issues={state.issues} onHandedOver={reload} />
+          )}
+
+          {/* Avsnitt 3: mina egna överlämningar, och om de är kvitterade (US-2.2, andra kriteriet). */}
+          {state.sent.length > 0 && (
+            <>
+              <div className="sec">Dina överlämningar</div>
+              {state.sent.map((handover) => (
+                <SentHandover key={handover.id} handover={handover} />
+              ))}
+            </>
+          )}
         </>
       )}
-
-      {state.status === 'ready' && <HandoverContent shift={state.shift} issues={state.issues} onHandedOver={reload} />}
     </main>
   )
 }
 
-// Innehållet när skiftet är hämtat: rubriken, och sedan antingen formuläret eller beskedet att skiftet är överlämnat.
-// "onHandedOver" är en funktion som vyn ovanför skickar in. Den anropas när överlämningen är sparad.
-function HandoverContent({
+// Listan över problemen som följde med i en överlämning. Varje rad länkar till problemets sida,
+// så att mottagaren kan läsa mer eller kommentera innan hen kvitterar (UC-4, alternativt flöde 2a).
+function HandoverIssues({ handover }: { handover: HandoverDetails }) {
+  if (handover.issues.length === 0) {
+    return <p className="empty">Inga öppna problem följde med.</p>
+  }
+
+  return (
+    <ul className="handover-list">
+      {handover.issues.map((issue) => (
+        <li key={issue.id}>
+          <Link to={`/problem/${issue.id}`}>
+            {issue.location} – {issue.categoryName}
+          </Link>
+          {issue.isRecurring && ' ↻'}
+          {/* Problemet var öppet vid överlämningen men har stängts sedan dess. */}
+          {issue.status !== 'Open' && ' (stängt sedan dess)'}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+// En överlämning som väntar på att jag ska kvittera den (US-2.2, första kriteriet).
+// "onChanged" är en funktion som sidan skickar in. Den anropas när kvitteringen är sparad, och sidan hämtar då allt igen.
+function PendingHandover({ handover, onChanged }: { handover: HandoverDetails; onChanged: () => void }) {
+  const { logout } = useAuth()
+
+  // Sant medan anropet pågår. Då är knappen avstängd, så att kvitteringen inte skickas två gånger.
+  const [isSaving, setIsSaving] = useState(false)
+
+  // Felet från API:t, eller null när det inte finns något fel.
+  const [error, setError] = useState<string | null>(null)
+
+  async function handleAcknowledge() {
+    setIsSaving(true)
+    setError(null)
+
+    try {
+      // Inget skickas med utom överlämningens id. Vem som kvitterar och när bestämmer API:t.
+      await acknowledgeHandover(handover.id)
+      onChanged()
+    } catch (caught: unknown) {
+      if (caught instanceof ApiError && caught.status === 401) {
+        logout()
+        return
+      }
+
+      setError(caught instanceof ApiError ? caught.message : 'Något gick fel. Försök igen om en stund.')
+
+      // 400 betyder att någon annan redan har kvitterat. Sidan hämtas igen, så att överlämningen försvinner härifrån.
+      if (caught instanceof ApiError && caught.status === 400) {
+        onChanged()
+      }
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  return (
+    <article className="handover-card">
+      <small>
+        Från {handover.handedOverByName} · {formatWhen(handover.handedOverAt)}
+      </small>
+      <p className="description">{handover.comment}</p>
+      <HandoverIssues handover={handover} />
+
+      {error && (
+        <div className="error" role="alert">
+          {error}
+        </div>
+      )}
+
+      <button className="btn" type="button" disabled={isSaving} onClick={() => void handleAcknowledge()}>
+        {isSaving ? 'Kvitterar…' : 'Kvittera'}
+      </button>
+    </article>
+  )
+}
+
+// En av mina egna överlämningar, med besked om den är kvitterad (US-2.2, andra kriteriet).
+function SentHandover({ handover }: { handover: HandoverDetails }) {
+  return (
+    <article className="handover-card">
+      <small>Överlämnad {formatWhen(handover.handedOverAt)}</small>
+      <p className="description">{handover.comment}</p>
+      <HandoverIssues handover={handover} />
+
+      {/* Namnet och tiden finns bara när någon har kvitterat. Annars visas texten från wireframen. */}
+      {handover.acknowledgedAt !== null ? (
+        <p className="ack done">
+          ✓ Kvitterad av {handover.acknowledgedByName} {formatWhen(handover.acknowledgedAt)}
+        </p>
+      ) : (
+        <p className="ack waiting">Ej kvitterad</p>
+      )}
+    </article>
+  )
+}
+
+// Formuläret för att lämna över mitt pågående skift (US-2.1): problemen som följer med, kommentaren och knappen.
+// "onHandedOver" anropas när överlämningen är sparad.
+function HandOverForm({
   shift,
   issues,
   onHandedOver,
@@ -159,67 +304,48 @@ function HandoverContent({
 
   return (
     <>
-      {/* Rubriken: vad sidan gör, och vilket skift det gäller. */}
-      <div className="workplace">
-        <h2>Överlämning</h2>
-        <small>
-          Ditt skift {formatTime(shift.startsAt)}–{formatTime(shift.endsAt)}
-        </small>
-      </div>
-
-      {shift.isHandedOver ? (
-        // Skiftet är redan överlämnat. Formuläret visas inte, eftersom ett skift lämnas över en gång.
-        // role="status" gör att en skärmläsare läser upp beskedet när det dyker upp.
-        <p className="notice done" role="status">
-          Skiftet är överlämnat till nästa skift. Alla öppna problem följde med.
-        </p>
+      {issues.length === 0 ? (
+        <p className="empty">Inga öppna problem. Du lämnar över med bara en kommentar.</p>
       ) : (
         <>
-          <div className="sec">Följer med till nästa skift ({issues.length})</div>
-
-          {issues.length === 0 ? (
-            <p className="empty">Inga öppna problem. Du lämnar över med bara en kommentar.</p>
-          ) : (
-            <>
-              {/* Listan har inga kryssrutor och inga knappar. Det finns inget att välja. */}
-              <ul className="handover-list">
-                {issues.map((issue) => (
-                  <li key={issue.id}>
-                    {issue.location} – {issue.categoryName}
-                    {issue.isRecurring && ' ↻'}
-                  </li>
-                ))}
-              </ul>
-              <p className="empty">Alla öppna problem följer med. Inget kan väljas bort.</p>
-            </>
-          )}
-
-          <form className="form comment-form" onSubmit={handleSubmit} noValidate>
-            <label>
-              Kommentar till nästa skift
-              <textarea
-                value={comment}
-                onChange={(event) => setComment(event.target.value)}
-                placeholder="t.ex. Tekniker kommer 06:00"
-                rows={3}
-                maxLength={1000}
-                disabled={isSaving}
-                aria-invalid={error !== null}
-              />
-            </label>
-
-            {error && (
-              <div className="error" role="alert">
-                {error}
-              </div>
-            )}
-
-            <button className="btn" type="submit" disabled={isSaving}>
-              {isSaving ? 'Lämnar över…' : 'Lämna över'}
-            </button>
-          </form>
+          <p className="empty">Följer med till nästa skift ({issues.length}):</p>
+          {/* Listan har inga kryssrutor och inga knappar. Det finns inget att välja. */}
+          <ul className="handover-list">
+            {issues.map((issue) => (
+              <li key={issue.id}>
+                {issue.location} – {issue.categoryName}
+                {issue.isRecurring && ' ↻'}
+              </li>
+            ))}
+          </ul>
+          <p className="empty">Alla öppna problem följer med. Inget kan väljas bort.</p>
         </>
       )}
+
+      <form className="form comment-form" onSubmit={handleSubmit} noValidate>
+        <label>
+          Kommentar till nästa skift
+          <textarea
+            value={comment}
+            onChange={(event) => setComment(event.target.value)}
+            placeholder="t.ex. Tekniker kommer 06:00"
+            rows={3}
+            maxLength={1000}
+            disabled={isSaving}
+            aria-invalid={error !== null}
+          />
+        </label>
+
+        {error && (
+          <div className="error" role="alert">
+            {error}
+          </div>
+        )}
+
+        <button className="btn" type="submit" disabled={isSaving}>
+          {isSaving ? 'Lämnar över…' : 'Lämna över'}
+        </button>
+      </form>
     </>
   )
 }

@@ -3,6 +3,7 @@ using Serviceloggen.Application.Auth;
 using Serviceloggen.Application.Exceptions;
 using Serviceloggen.Application.Issues;
 using Serviceloggen.Application.Workplaces;
+using Serviceloggen.Domain.Entities;
 using Serviceloggen.Domain.Enums;
 
 namespace Serviceloggen.UnitTests.Application.Issues;
@@ -380,6 +381,15 @@ public class IssueServiceTests
 
             // Finns inget problem med det id:t blir svaret null, precis som i det riktiga repositoryt.
             return Task.FromResult(_details.GetValueOrDefault(issueId));
+        }
+
+        // Problem som har sparats genom AddAsync, så att ett test kan se vad som sparades, eller att inget sparades.
+        public List<Issue> Added { get; } = new();
+
+        public Task AddAsync(Issue issue)
+        {
+            Added.Add(issue);
+            return Task.CompletedTask;
         }
     }
 }

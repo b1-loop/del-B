@@ -1,4 +1,5 @@
 using Serviceloggen.Application.Issues;
+using Serviceloggen.Domain.Entities;
 
 namespace Serviceloggen.Application.Abstractions;
 
@@ -18,4 +19,10 @@ public interface IIssueRepository
     // Svaret är null om det inte finns något problem med det id:t. "?" efter typen säger just det.
     // Metoden kontrollerar inte vem som frågar. Det gör användningsfallet innan svaret lämnas ut (MB-3).
     Task<IssueDetails?> GetDetailsAsync(int issueId);
+
+    // Sparar ett nytt problem tillsammans med dess historik (US-1.1).
+    // Efter anropet har problemet fått sitt id från databasen, så den som anropar kan läsa issue.Id.
+    // Här tas en entitet emot och inte en läsmodell: det är entiteten som har kontrollerat reglerna.
+    // Metoden kontrollerar inte vem som sparar. Det gör användningsfallet innan den anropas (MB-3).
+    Task AddAsync(Issue issue);
 }

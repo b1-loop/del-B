@@ -27,6 +27,9 @@ public record IssueDetails(
     string CreatedByName,
     // När problemet loggades, i UTC.
     DateTime CreatedAt,
+    // Problemets versionsnummer just nu. Den som stänger problemet skickar tillbaka numret,
+    // så att API:t kan se om någon annan har ändrat problemet under tiden (US-1.6, fjärde kriteriet).
+    int Version,
     // Historiken, äldst först: först "loggade", sedan kommentarer och till sist en eventuell stängning.
     IReadOnlyList<IssueHistoryItem> History);
 

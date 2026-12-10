@@ -73,6 +73,7 @@ public class IssueRepository : IIssueRepository
                 issue.IsRecurring,
                 CreatedByName = createdBy.Name,
                 issue.CreatedAt,
+                issue.Version,
             })
             // Id är unikt, så det finns en rad eller ingen. Finns ingen blir svaret null.
             .SingleOrDefaultAsync();
@@ -112,6 +113,7 @@ public class IssueRepository : IIssueRepository
             head.IsRecurring,
             head.CreatedByName,
             head.CreatedAt,
+            head.Version,
             history);
     }
 

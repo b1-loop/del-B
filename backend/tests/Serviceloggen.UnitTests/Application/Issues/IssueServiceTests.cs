@@ -199,7 +199,7 @@ public class IssueServiceTests
         };
 
         return new IssueDetails(id, workplaceId, workplaceName, location, "Hytt", "Beskrivning", IssueStatus.Open,
-            IsRecurring: false, "Ida", loggedAt, history);
+            IsRecurring: false, "Ida", loggedAt, Version: 1, history);
     }
 
     // Personal och skiftledare får läsa ett problem på sin egen arbetsplats, med historiken.

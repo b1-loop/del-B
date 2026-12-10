@@ -626,6 +626,7 @@ public class HandoverServiceTests
 
         public Task<IssueDetails?> GetDetailsAsync(int issueId) => throw new NotSupportedException();
         public Task<IReadOnlyList<string>> GetLocationsLoggedSinceAsync(int workplaceId, int categoryId, DateTime sinceUtc) => throw new NotSupportedException();
+        public Task<IReadOnlyList<string>> GetLocationsLoggedBetweenAsync(int workplaceId, int categoryId, DateTime fromUtc, DateTime toUtc) => throw new NotSupportedException();
         public Task<IReadOnlyList<OpenIssueItem>> GetOpenInCategoryAsync(int workplaceId, int categoryId) => throw new NotSupportedException();
         public Task<IReadOnlyList<ClosedIssueItem>> SearchClosedAsync(int workplaceId, IReadOnlyList<string> words, DateTime? closedFromUtc, int limit) => throw new NotSupportedException();
         public Task AddAsync(Issue issue) => throw new NotSupportedException();

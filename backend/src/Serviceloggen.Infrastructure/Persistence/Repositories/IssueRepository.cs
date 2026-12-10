@@ -161,6 +161,7 @@ public class IssueRepository : IIssueRepository
                 issue.WorkplaceId,
                 WorkplaceName = workplace.Name,
                 issue.Location,
+                issue.CategoryId,
                 CategoryName = category.Name,
                 issue.Description,
                 issue.Status,
@@ -201,6 +202,7 @@ public class IssueRepository : IIssueRepository
             head.WorkplaceId,
             head.WorkplaceName,
             head.Location,
+            head.CategoryId,
             head.CategoryName,
             head.Description,
             head.Status,
@@ -220,6 +222,19 @@ public class IssueRepository : IIssueRepository
             .Where(issue => issue.WorkplaceId == workplaceId
                 && issue.CategoryId == categoryId
                 && issue.CreatedAt >= sinceUtc)
+            .Select(issue => issue.Location)
+            .ToListAsync();
+    }
+
+    // Hämtar platserna för problem på arbetsplatsen i kategorin som loggades mellan två tidpunkter (US-3.1).
+    // Båda gränserna är inräknade, och statusen är inget villkor, precis som i metoden ovanför.
+    public async Task<IReadOnlyList<string>> GetLocationsLoggedBetweenAsync(int workplaceId, int categoryId, DateTime fromUtc, DateTime toUtc)
+    {
+        return await _db.Issues
+            .Where(issue => issue.WorkplaceId == workplaceId
+                && issue.CategoryId == categoryId
+                && issue.CreatedAt >= fromUtc
+                && issue.CreatedAt <= toUtc)
             .Select(issue => issue.Location)
             .ToListAsync();
     }

@@ -344,6 +344,17 @@ a.card:focus-visible {
   margin: 0;
 }
 
+/* En länk mitt i en text, t.ex. "Se tidigare i arkivet". Accentfärgen och understrykningen visar att den går att trycka på. */
+.text-link {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.text-link:focus-visible {
+  outline: 2px solid var(--buoy);
+  outline-offset: 2px;
+}
+
 /* Länken tillbaka, överst på en undersida. */
 .back {
   color: var(--accent);

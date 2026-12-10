@@ -33,6 +33,9 @@ export type IssueDetails = {
   description: string
   status: IssueStatus
   isRecurring: boolean
+  // Hur många gånger samma kategori och plats har loggats under de 30 dagarna fram till att problemet loggades,
+  // problemet självt inräknat (US-3.1). Alltid 1 för ett problem som inte är återkommande.
+  timesLogged: number
   createdByName: string
   // När problemet loggades, som text i UTC.
   createdAt: string

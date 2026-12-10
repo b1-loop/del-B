@@ -25,6 +25,12 @@ public interface IIssueRepository
     // Att avgöra om någon av dem är samma plats som en ny är en regel i domänen och görs av den som anropar.
     Task<IReadOnlyList<string>> GetLocationsLoggedSinceAsync(int workplaceId, int categoryId, DateTime sinceUtc);
 
+    // Hämtar platserna för de problem som har loggats på arbetsplatsen i en viss kategori mellan två tidpunkter,
+    // båda gränserna inräknade (US-3.1). Både öppna och stängda problem är med.
+    // Används för att räkna hur många gånger ett återkommande problem har loggats. Skillnaden mot metoden ovan
+    // är den övre gränsen: utan den hade problem som loggades senare räknats in i ett äldre problems antal.
+    Task<IReadOnlyList<string>> GetLocationsLoggedBetweenAsync(int workplaceId, int categoryId, DateTime fromUtc, DateTime toUtc);
+
     // Hämtar de öppna problemen på arbetsplatsen i en viss kategori, äldst först (US-1.3).
     // De är kandidaterna till dubblettvarningen. Stängda problem är aldrig med: de hör till regeln om
     // återkommande problem, som är en annan. Om någon av kandidaterna är på samma plats som ett nytt problem

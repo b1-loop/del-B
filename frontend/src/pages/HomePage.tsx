@@ -7,7 +7,7 @@ import { OpenIssues } from './OpenIssues.tsx'
 // ruttansvarig ser arbetsplatserna på sina rutter, och admin får en kort text.
 // Det här valet är bara för att visa rätt sak. Vad var och en får se avgörs av API:t.
 export function HomePage() {
-  const { state, logout } = useAuth()
+  const { state } = useAuth()
 
   // Sidan ligger bakom RequireAuth och visas därför bara för den som är inloggad.
   // Kontrollen finns för TypeScripts skull: efter den vet den att state.user finns.
@@ -29,10 +29,6 @@ export function HomePage() {
         // Admin: ser inga problem enligt behörighetsmatrisen.
         <p className="empty">Ditt konto är inte kopplat till någon arbetsplats, så det finns inga problem att visa.</p>
       )}
-
-      <button className="btn ghost" type="button" onClick={logout}>
-        Logga ut
-      </button>
     </main>
   )
 }

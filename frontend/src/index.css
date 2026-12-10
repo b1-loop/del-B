@@ -82,6 +82,11 @@ h2 {
 .bar {
   padding: 14px 16px 10px;
   border-bottom: 1px solid var(--line);
+  /* Namnet till vänster och utloggningen till höger, på samma rad. */
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .bar h1 {
@@ -157,6 +162,14 @@ textarea:focus {
 .btn.ghost {
   background: transparent;
   color: var(--accent);
+}
+
+/* En mindre knapp, för sidhuvudet där den inte ska ta över. */
+.btn.small {
+  padding: 6px 10px;
+  font-size: 0.8rem;
+  /* Texten "Logga ut" ska inte brytas på två rader på en smal skärm. */
+  white-space: nowrap;
 }
 
 .btn:focus-visible {

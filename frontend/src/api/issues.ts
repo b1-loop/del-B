@@ -1,4 +1,5 @@
-import { api } from './client.ts'
+import { api, ApiError } from './client.ts'
+import type { OpenIssue } from './workplaces.ts'
 
 // Anropet som gäller ett enskilt problem, och typerna för dess svar.
 // Typerna speglar backendens IssueDetails och IssueHistoryItem. Ändras de där ska de ändras här.
@@ -61,6 +62,9 @@ export type NewIssue = {
   categoryId: number | null
   location: string
   description: string
+  // Sant när användaren har sett varningen om att samma problem redan är öppet och valt "Spara ändå" (US-1.3).
+  // Frågetecknet betyder att fältet får utelämnas. Då gäller false, och API:t gör kontrollen.
+  confirmDuplicate?: boolean
 }
 
 // Svaret när ett problem har loggats: det nya problemets id.
@@ -71,8 +75,28 @@ export type IssueCreated = {
 // Loggar ett nytt problem på en arbetsplats (US-1.1).
 // Ger 400 (ett ApiError med fieldErrors) om något fält saknas, med ett meddelande per fält,
 // och 403 om användaren inte får logga på arbetsplatsen (MB-3).
+// Ger 409 om samma kategori och plats redan är öppet på arbetsplatsen (US-1.3). Då har ingenting sparats.
+// Det befintliga problemet går att läsa ur felet med getDuplicate nedan.
 export function logIssue(workplaceId: number, issue: NewIssue): Promise<IssueCreated> {
   return api<IssueCreated>(`/workplaces/${workplaceId}/issues`, { method: 'POST', body: issue })
+}
+
+// Plockar ut det befintliga problemet ur felet från logIssue, om felet är en dubblettvarning (US-1.3).
+// Svarar null för alla andra fel. API:t skickar problemet i fältet "existingIssue" i ett 409-svar,
+// i samma form som en rad i listan över öppna problem.
+export function getDuplicate(error: unknown): OpenIssue | null {
+  if (!(error instanceof ApiError) || error.status !== 409) {
+    return null
+  }
+
+  // Fältet är "unknown", så det kontrolleras innan det används: det ska vara ett objekt med ett id som är ett tal.
+  // Ett 409 utan fältet, eller med något oväntat i det, behandlas som ett vanligt fel.
+  const existing = error.body.existingIssue
+  if (typeof existing !== 'object' || existing === null || typeof (existing as OpenIssue).id !== 'number') {
+    return null
+  }
+
+  return existing as OpenIssue
 }
 
 // Lägger till en kommentar på ett öppet problem (US-1.5).

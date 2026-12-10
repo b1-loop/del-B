@@ -139,6 +139,29 @@ describe('api: felsvar', () => {
     expect(error.fieldErrors).toEqual({ location: ['Plats måste anges.'], description: ['Beskrivning måste anges.'] })
   })
 
+  it('lämnar hela felsvaret i body, så att egna fält som existingIssue inte tappas bort', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(409, {
+        title: 'Problemet är redan loggat',
+        detail: 'Det finns redan ett öppet problem på den här platsen.',
+        existingIssue: { id: 12, location: 'Hytt 7312' },
+      }),
+    )
+
+    const error = await failingCall('/workplaces/2/issues')
+
+    expect(error.message).toBe('Det finns redan ett öppet problem på den här platsen.')
+    expect(error.body.existingIssue).toEqual({ id: 12, location: 'Hytt 7312' })
+  })
+
+  it('har ett tomt body när felsvaret saknar innehåll', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 401 }))
+
+    const error = await failingCall('/issues/1')
+
+    expect(error.body).toEqual({})
+  })
+
   // it.each kör samma test en gång per rad i listan. Det motsvarar [Theory] med [InlineData] i xUnit.
   // De här svaren har inget innehåll, t.ex. ett 401 från API:ts kontroll av token, och får då en färdig text.
   it.each([

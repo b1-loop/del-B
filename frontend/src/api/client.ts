@@ -16,19 +16,28 @@ export class ApiError extends Error {
   // Frågetecknet betyder att värdet kan saknas.
   fieldErrors?: Record<string, string[]>
 
-  constructor(status: number, message: string, fieldErrors?: Record<string, string[]>) {
+  // Hela felsvaret från API:t, så som det kom. Här finns de egna fält som ett felsvar kan ha utöver
+  // rubrik och text, t.ex. "existingIssue" i dubblettvarningen. Klienten tolkar dem inte.
+  // Det gör den som vet vad anropet gällde. Tomt objekt om svaret inte hade något innehåll.
+  // "unknown" betyder att TypeScript inte vet vad värdena är, så den som läser måste kontrollera dem först.
+  body: Record<string, unknown>
+
+  constructor(status: number, message: string, fieldErrors?: Record<string, string[]>, body: Record<string, unknown> = {}) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.fieldErrors = fieldErrors
+    this.body = body
   }
 }
 
 // Formatet ProblemDetails, som API:t använder för felsvar. Alla fält kan saknas.
+// Sista raden säger att svaret också kan ha andra fält, som vi inte känner till här.
 type ProblemDetails = {
   title?: string
   detail?: string
   errors?: Record<string, string[]>
+  [extra: string]: unknown
 }
 
 // Valen för ett anrop. Utan method blir det GET.
@@ -70,7 +79,7 @@ async function toApiError(response: Response): Promise<ApiError> {
     ? 'Kontrollera fälten och försök igen.'
     : (problem.detail ?? problem.title ?? defaultMessage(response.status))
 
-  return new ApiError(response.status, message, problem.errors)
+  return new ApiError(response.status, message, problem.errors, problem)
 }
 
 // Anropar API:t och lämnar svaret som ett objekt av typen T.

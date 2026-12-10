@@ -1,0 +1,82 @@
+# Beskriver driftmiljön hos Render: en databas och två webbtjänster.
+# Render kallar en sådan här fil för en Blueprint. Den gör samma jobb i drift som docker-compose.yml gör lokalt:
+# den som läser filen ser vilka delar som finns och hur de hänger ihop.
+#
+# Filen innehåller inga hemligheter. Lösenord och nycklar skapas eller skrivs in hos Render,
+# och här står bara namnen på dem.
+#
+# Allt ligger på gratisnivån ("plan: free"). Det har två följder som står i README:
+# - En webbtjänst somnar efter 15 minuter utan trafik. Första anropet därefter tar ungefär en minut.
+# - Databasen tas bort 30 dagar efter att den skapades.
+
+databases:
+  # PostgreSQL, samma huvudversion som i docker-compose.yml.
+  - name: serviceloggen-db
+    plan: free
+    # Frankfurt är Renders datacenter närmast Sverige.
+    region: frankfurt
+    postgresMajorVersion: "17"
+    # Databasens och användarens namn. Lösenordet skapar Render självt.
+    databaseName: serviceloggen
+    user: serviceloggen
+
+services:
+  # API:t. Byggs från backend/Dockerfile, samma fil som docker compose använder.
+  - type: web
+    name: serviceloggen-api
+    # "docker" betyder att Render bygger en image från en Dockerfile i repot.
+    runtime: docker
+    plan: free
+    # Samma region som databasen, så att de når varandra på Renders interna nät.
+    region: frankfurt
+    # rootDir är mappen i repot som tjänsten hör till. Sökvägarna nedanför räknas därifrån,
+    # och bara ändringar i den mappen startar en ny driftsättning av tjänsten.
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    # Adressen Render anropar för att se om tjänsten lever. Den kräver ingen inloggning.
+    # Svarar den inte räknas driftsättningen som misslyckad, och den förra versionen får ligga kvar.
+    healthCheckPath: /api/health
+    # En ny driftsättning startar när något pushas till grenen. Ändras till "off" när GitHub Actions tar över (CD, issue 37).
+    autoDeployTrigger: commit
+    envVars:
+      # Porten som API:t lyssnar på i containern (EXPOSE 8080 i Dockerfile). Render skickar trafiken dit.
+      - key: PORT
+        value: "8080"
+      # Adressen till databasen, med användare och lösenord. Render fyller i värdet från databasen ovan,
+      # så att det aldrig behöver skrivas någonstans. Formatet är postgresql://användare:lösenord@värd/databas.
+      - key: DATABASE_URL
+        fromDatabase:
+          name: serviceloggen-db
+          property: connectionString
+      # Nyckeln som inloggningens token signeras med. "generateValue" låter Render slumpa fram ett värde
+      # första gången. Två understreck i namnet motsvarar kolon i inställningen, alltså Jwt:Key.
+      - key: Jwt__Key
+        generateValue: true
+      # Lösenordet som testkontona får när den tomma databasen fylls med testdata.
+      # "sync: false" betyder att värdet inte står här. Render frågar efter det när tjänsten skapas.
+      - key: Seed__TestPassword
+        sync: false
+
+  # Frontend. Byggs från frontend/Dockerfile: nginx som delar ut appen och skickar /api/ vidare till API:t.
+  - type: web
+    name: serviceloggen-web
+    runtime: docker
+    plan: free
+    region: frankfurt
+    rootDir: frontend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    # Startsidan. Svarar nginx på den är tjänsten uppe.
+    healthCheckPath: /
+    autoDeployTrigger: commit
+    envVars:
+      # Porten som nginx lyssnar på i containern (EXPOSE 80 i Dockerfile).
+      - key: PORT
+        value: "80"
+      # Adressen som nginx skickar anrop till /api/ vidare till. Det är API:ts publika adress,
+      # eftersom en tjänst på gratisnivån inte kan ta emot trafik på Renders interna nät.
+      # Adressen är ingen hemlighet. Den följer av tjänstens namn ovan. Är namnet upptaget hos Render
+      # får tjänsten en annan adress, och då ändras värdet här.
+      - key: API_URL
+        value: https://serviceloggen-api.onrender.com

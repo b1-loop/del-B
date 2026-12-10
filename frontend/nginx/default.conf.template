@@ -1,0 +1,37 @@
+# Inställningar för nginx, webbservern som kör frontend i Docker.
+# Den gör tre saker: delar ut appens filer, skickar anrop till /api vidare till API:t,
+# och ser till att adresser som /overlamning fungerar när sidan laddas om.
+#
+# Filen är en mall. När containern startas byter nginx-imagen ut ${API_URL} mot värdet i
+# miljövariabeln med samma namn och sparar resultatet som den riktiga inställningsfilen.
+# Bara variabler som finns som miljövariabler byts ut. nginx egna variabler, som $uri, lämnas orörda.
+
+# Ett "server"-block beskriver en webbplats.
+server {
+    # Porten som nginx lyssnar på inne i containern.
+    listen 80;
+
+    # Mappen där det färdiga bygget av appen ligger (kopieras dit i Dockerfile).
+    root /usr/share/nginx/html;
+
+    # Anrop som börjar med /api/ skickas vidare till API:t. Det här är den omvända proxyn,
+    # och den gör samma jobb som "proxy" i vite.config.ts gör under utveckling.
+    # Webbläsaren pratar bara med en adress, så API:t behöver inga CORS-inställningar.
+    location /api/ {
+        # Adressen till API:t, t.ex. http://api:8080 i docker compose. Hela sökvägen (/api/...) följer med.
+        proxy_pass ${API_URL};
+
+        # Behövs när API:t nås över https på en delad adress (som hos Render):
+        # talar om vilken webbplats anslutningen gäller. Gör ingen skillnad över http.
+        proxy_ssl_server_name on;
+    }
+
+    # Allt annat är appen själv.
+    location / {
+        # Försök i tur och ordning: finns en fil med det namnet, lämna den (t.ex. /assets/index-abc.js).
+        # Annars lämna index.html. Adresser som /overlamning finns inte som filer.
+        # Det är React Router i webbläsaren som känner till dem, och den startar först när index.html har laddats.
+        # Utan den här raden hade en omladdning på /overlamning gett 404.
+        try_files $uri /index.html;
+    }
+}

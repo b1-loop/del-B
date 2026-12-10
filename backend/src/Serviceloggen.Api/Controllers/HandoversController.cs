@@ -1,0 +1,34 @@
+using Microsoft.AspNetCore.Mvc;
+using Serviceloggen.Api.Auth;
+using Serviceloggen.Application.Handovers;
+
+namespace Serviceloggen.Api.Controllers;
+
+// Tar emot anrop som gäller överlämningar som redan är gjorda: läsa dem och kvittera dem (US-2.2).
+// Själva överlämnandet ligger i ShiftsController, eftersom det utgår från ett skift.
+// Controllern är tunn, som de andra: vem som får se och göra vad avgörs i HandoverService.
+// Klassen har inget [AllowAnonymous], så alla anrop kräver en giltig token (FallbackPolicy i Program.cs).
+[ApiController]
+[Route("api/handovers")]
+public class HandoversController : ControllerBase
+{
+    private readonly HandoverService _handoverService;
+
+    public HandoversController(HandoverService handoverService)
+    {
+        _handoverService = handoverService;
+    }
+
+    // GET /api/handovers/pending
+    // Svarar 200 med överlämningarna som väntar på att jag ska kvittera dem, äldst först (UC-4 steg 1 och 2).
+    // Varje överlämning har kommentaren, vem som lämnade över och när, och problemen som följde med.
+    // Listan är tom om inget väntar. Adressen har inget id: API:t utgår från vem som är inloggad.
+    // Svarar 403 för alla andra roller än skiftledare och 401 utan giltig token.
+    [HttpGet("pending")]
+    public async Task<IActionResult> GetPending()
+    {
+        var pending = await _handoverService.GetPendingAsync(User.ToCurrentUser());
+
+        return Ok(pending);
+    }
+}

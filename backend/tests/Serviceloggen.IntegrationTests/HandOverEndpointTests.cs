@@ -16,49 +16,26 @@ namespace Serviceloggen.IntegrationTests;
 // (alla öppna problem följer med, inget kan väljas bort).
 //
 // Ett skift kan bara lämnas över en gång. Därför får varje test en egen uppsättning ("värld"): ett eget fartyg
-// med personal, en skiftledare med ett pågående skift och en skiftledare som har nästa skift.
-// Kontona får nummer från 8101 och uppåt, tre per värld.
+// med personal, en skiftledare med ett pågående skift och en skiftledare som har nästa skift (se HandoverWorld).
 // De som ska nekas utifrån är seed-datans konton: Anton (1002, skiftledare på M/S Nordvåg),
 // Sara (3001, ruttansvarig) och admin (9001).
 [Collection(ApiCollection.Name)]
 public class HandOverEndpointTests : IAsyncLifetime
 {
-    // Räknare för kontonummer. "static" gör att den delas av alla tester i klassen, så att inget nummer används två gånger.
-    private static int _lastEmployeeNumber = 8100;
-
-    // Lösenordets hash räknas ut en gång och återanvänds. Att hasha är långsamt med flit.
-    private static string? _passwordHash;
-
     private readonly ApiFactory _factory;
 
     // Testets värld. Sätts i InitializeAsync.
-    private World _world = null!;
+    private HandoverWorld _world = null!;
 
     public HandOverEndpointTests(ApiFactory factory)
     {
         _factory = factory;
     }
 
-    // Allt ett test behöver veta om sin värld.
-    private record World(
-        int ShipId,
-        string StaffNumber,
-        string LeaderNumber,
-        string NextLeaderNumber,
-        int LeaderId,
-        // Skiftledarens skift som slutade i går.
-        int EndedShiftId,
-        // Skiftledarens skift som pågår nu. Det är det som lämnas över.
-        int OngoingShiftId,
-        // Nästa skift på fartyget, som den andra skiftledaren har. Null om världen skapades utan.
-        int? NextShiftId,
-        // Skiftledarens eget skift längre fram, som inte har börjat.
-        int? LaterShiftId);
-
     // xUnit skapar en ny instans av testklassen för varje test, så varje test får en ny värld.
     public async Task InitializeAsync()
     {
-        _world = await CreateWorldAsync(withLaterShifts: true);
+        _world = await HandoverWorld.CreateAsync(_factory, withLaterShifts: true);
     }
 
     // Inget att städa: databasen kastas när alla tester är klara.
@@ -295,7 +272,7 @@ public class HandOverEndpointTests : IAsyncLifetime
     [Fact]
     public async Task HandOver_NoNextShiftOnTheWorkplace_Returns201WithoutReceivingShift()
     {
-        var lonely = await CreateWorldAsync(withLaterShifts: false);
+        var lonely = await HandoverWorld.CreateAsync(_factory, withLaterShifts: false);
         var leader = await _factory.CreateClientForAsync(lonely.LeaderNumber);
 
         var response = await HandOverAsync(leader, lonely.OngoingShiftId, "Ingen avlösare är inlagd.");
@@ -312,56 +289,6 @@ public class HandOverEndpointTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Empty(await GetHandoversAsync(_world.OngoingShiftId));
-    }
-
-    // Hjälpmetod: skapar en värld med eget fartyg, tre konton och skift.
-    private async Task<World> CreateWorldAsync(bool withLaterShifts)
-    {
-        await using var scope = _factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-
-        // Interlocked.Increment räknar upp och lämnar tillbaka det nya värdet i ett enda, odelbart steg.
-        var staffNumber = Interlocked.Increment(ref _lastEmployeeNumber).ToString();
-        var leaderNumber = Interlocked.Increment(ref _lastEmployeeNumber).ToString();
-        var nextLeaderNumber = Interlocked.Increment(ref _lastEmployeeNumber).ToString();
-
-        var route = new Route($"Testrutt Överlämning {staffNumber}");
-        db.Routes.Add(route);
-        await db.SaveChangesAsync();
-
-        var ship = new Workplace(route.Id, WorkplaceType.Ship, $"M/S Testöver {staffNumber}");
-        db.Workplaces.Add(ship);
-        await db.SaveChangesAsync();
-
-        _passwordHash ??= scope.ServiceProvider.GetRequiredService<IPasswordHasher>().Hash(ApiFactory.TestPassword);
-        var leader = new User(leaderNumber, "Testledare Över", UserRole.ShiftLeader, ship.Id, _passwordHash);
-        var nextLeader = new User(nextLeaderNumber, "Testledare Nästa", UserRole.ShiftLeader, ship.Id, _passwordHash);
-        db.Users.AddRange(new User(staffNumber, "Testpersonal Över", UserRole.Staff, ship.Id, _passwordHash), leader, nextLeader);
-        await db.SaveChangesAsync();
-
-        // Skiften räknas från hela timmar. Det pågående började för minst en timme sedan och slutar om minst fem.
-        var now = DateTime.UtcNow;
-        var hour = new DateTime(now.Year, now.Month, now.Day, now.Hour, 0, 0, DateTimeKind.Utc);
-        var ended = new Shift(ship.Id, leader.Id, hour.AddHours(-25), hour.AddHours(-18));
-        var ongoing = new Shift(ship.Id, leader.Id, hour.AddHours(-1), hour.AddHours(6));
-        db.Shifts.AddRange(ended, ongoing);
-
-        Shift? next = null;
-        Shift? later = null;
-        if (withLaterShifts)
-        {
-            // Nästa skift börjar när det pågående slutar. Skiftet därefter är skiftledarens eget igen.
-            // Det läggs in först, så att testet visar att det är det närmaste skiftet som väljs och inte det med lägst id.
-            later = new Shift(ship.Id, leader.Id, hour.AddHours(18), hour.AddHours(30));
-            db.Shifts.Add(later);
-            await db.SaveChangesAsync();
-            next = new Shift(ship.Id, nextLeader.Id, hour.AddHours(6), hour.AddHours(18));
-            db.Shifts.Add(next);
-        }
-
-        await db.SaveChangesAsync();
-
-        return new World(ship.Id, staffNumber, leaderNumber, nextLeaderNumber, leader.Id, ended.Id, ongoing.Id, next?.Id, later?.Id);
     }
 
     // Hjälpmetod: loggar ett problem på testets fartyg som fartygets personal och lämnar tillbaka dess id.

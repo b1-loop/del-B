@@ -25,6 +25,12 @@ public interface IIssueRepository
     // Att avgöra om någon av dem är samma plats som en ny är en regel i domänen och görs av den som anropar.
     Task<IReadOnlyList<string>> GetLocationsLoggedSinceAsync(int workplaceId, int categoryId, DateTime sinceUtc);
 
+    // Hämtar de öppna problemen på arbetsplatsen i en viss kategori, äldst först (US-1.3).
+    // De är kandidaterna till dubblettvarningen. Stängda problem är aldrig med: de hör till regeln om
+    // återkommande problem, som är en annan. Om någon av kandidaterna är på samma plats som ett nytt problem
+    // avgörs av domänen, hos den som anropar, på samma sätt som för GetLocationsLoggedSinceAsync.
+    Task<IReadOnlyList<OpenIssueItem>> GetOpenInCategoryAsync(int workplaceId, int categoryId);
+
     // Sparar ett nytt problem tillsammans med dess historik (US-1.1).
     // Efter anropet har problemet fått sitt id från databasen, så den som anropar kan läsa issue.Id.
     // Här tas en entitet emot och inte en läsmodell: det är entiteten som har kontrollerat reglerna.

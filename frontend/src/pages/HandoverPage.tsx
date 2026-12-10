@@ -121,7 +121,7 @@ export function HandoverPage() {
             <>
               <div className="sec">Väntar på din kvittering ({state.pending.length})</div>
               {state.pending.map((handover) => (
-                <PendingHandover key={handover.id} handover={handover} onChanged={reload} />
+                <PendingHandover key={handover.id} handover={handover} />
               ))}
             </>
           )}
@@ -178,9 +178,14 @@ function HandoverIssues({ handover }: { handover: HandoverDetails }) {
 }
 
 // En överlämning som väntar på att jag ska kvittera den (US-2.2, första kriteriet).
-// "onChanged" är en funktion som sidan skickar in. Den anropas när kvitteringen är sparad, och sidan hämtar då allt igen.
-function PendingHandover({ handover, onChanged }: { handover: HandoverDetails; onChanged: () => void }) {
+// Efter kvitteringen står kortet kvar med en bekräftelse i stället för knappen, så att trycket får ett kvitto.
+// Sidan hämtar därför inte listan igen: då hade kortet försvunnit, eftersom överlämningen inte längre väntar.
+function PendingHandover({ handover }: { handover: HandoverDetails }) {
   const { logout } = useAuth()
+
+  // Vad som har hänt med överlämningen medan kortet visas:
+  // "waiting" = väntar på mig, "acknowledged" = jag har just kvitterat, "closed" = går inte att kvittera längre.
+  const [outcome, setOutcome] = useState<'waiting' | 'acknowledged' | 'closed'>('waiting')
 
   // Sant medan anropet pågår. Då är knappen avstängd, så att kvitteringen inte skickas två gånger.
   const [isSaving, setIsSaving] = useState(false)
@@ -195,7 +200,7 @@ function PendingHandover({ handover, onChanged }: { handover: HandoverDetails; o
     try {
       // Inget skickas med utom överlämningens id. Vem som kvitterar och när bestämmer API:t.
       await acknowledgeHandover(handover.id)
-      onChanged()
+      setOutcome('acknowledged')
     } catch (caught: unknown) {
       if (caught instanceof ApiError && caught.status === 401) {
         logout()
@@ -204,9 +209,11 @@ function PendingHandover({ handover, onChanged }: { handover: HandoverDetails; o
 
       setError(caught instanceof ApiError ? caught.message : 'Något gick fel. Försök igen om en stund.')
 
-      // 400 betyder att någon annan redan har kvitterat. Sidan hämtas igen, så att överlämningen försvinner härifrån.
-      if (caught instanceof ApiError && caught.status === 400) {
-        onChanged()
+      // 400 betyder att någon annan redan har kvitterat, och 403 att överlämningen inte längre är till mig.
+      // Svaret blir detsamma hur många gånger man trycker, så knappen tas bort. Felet står kvar i kortet
+      // och förklarar varför. Vid andra fel, t.ex. att servern inte svarar, finns knappen kvar för ett nytt försök.
+      if (caught instanceof ApiError && (caught.status === 400 || caught.status === 403)) {
+        setOutcome('closed')
       }
     } finally {
       setIsSaving(false)
@@ -227,9 +234,18 @@ function PendingHandover({ handover, onChanged }: { handover: HandoverDetails; o
         </div>
       )}
 
-      <button className="btn" type="button" disabled={isSaving} onClick={() => void handleAcknowledge()}>
-        {isSaving ? 'Kvitterar…' : 'Kvittera'}
-      </button>
+      {outcome === 'waiting' && (
+        <button className="btn" type="button" disabled={isSaving} onClick={() => void handleAcknowledge()}>
+          {isSaving ? 'Kvitterar…' : 'Kvittera'}
+        </button>
+      )}
+
+      {/* role="status" gör att en skärmläsare läser upp bekräftelsen när den dyker upp. */}
+      {outcome === 'acknowledged' && (
+        <p className="ack done" role="status">
+          ✓ Du har kvitterat överlämningen
+        </p>
+      )}
     </article>
   )
 }

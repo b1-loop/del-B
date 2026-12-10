@@ -250,6 +250,15 @@ public class DatabaseSeeder
             "Lounge däck 9", "Det går inte att ansluta till wifi-nätet.", wifiLoggedAt);
         loungeWifi.Close(anton, IssueStatus.Resolved, "Routern startades om. Nätet fungerar igen.", utcNow.AddHours(-28));
 
+        // Fartyget: ett problem i hytt 7312 som stängdes för elva månader sedan. Det finns för arkivet (US-3.3, KF-4):
+        // det ska gå att söka fram med perioden "Senaste året" men inte med "Senaste 30 dagarna".
+        // Det ligger utanför fönstret på 30 dagar och påverkar därför inte vad som räknas som återkommande (KF-6).
+        // Testdatan har inga avgångar så långt tillbaka, så problemet sparas utan avgång.
+        var oldLockLoggedAt = utcNow.AddMonths(-11).AddHours(-3);
+        var oldLock = new Issue(ship.Id, departureId: null, categoryIds["Hytt"], ida,
+            "Hytt 7312", "Hyttdörren går inte att låsa.", oldLockLoggedAt);
+        oldLock.Close(anton, IssueStatus.CannotBeResolvedOnBoard, "Låscylindern är sliten. Ny beställd, byts vid nästa varvsbesök.", utcNow.AddMonths(-11));
+
         // Terminalen: två öppna problem. De har ingen avgång (US-1.7),
         // och besättningen på fartyget ska inte se dem (US-5.2).
         var wrongSign = new Issue(terminal.Id, departureId: null, categoryIds["Skyltning"], omar,
@@ -258,7 +267,7 @@ public class DatabaseSeeder
             "Vänthall plan 1", "Handtorken fungerar inte.", utcNow.AddHours(-20));
 
         // Historiken (händelserna) sparas automatiskt tillsammans med varje problem.
-        _db.Issues.AddRange(earlierLock, brokenLock, cardTerminal, coffeeMachine, loungeWifi, wrongSign, handDryer);
+        _db.Issues.AddRange(earlierLock, brokenLock, cardTerminal, coffeeMachine, loungeWifi, oldLock, wrongSign, handDryer);
         await _db.SaveChangesAsync();
     }
 

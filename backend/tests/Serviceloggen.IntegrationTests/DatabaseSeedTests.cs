@@ -42,7 +42,17 @@ public class DatabaseSeedTests
         var seedNumbers = new[] { "1001", "1002", "1003", "2001", "2002", "2003", "3001", "9001" };
         Assert.Equal(8, await db.Users.CountAsync(user => seedNumbers.Contains(user.EmployeeNumber)));
 
-        Assert.Equal(7, await db.Issues.CountAsync(issue => seedWorkplaceIds.Contains(issue.WorkplaceId)));
+        Assert.Equal(8, await db.Issues.CountAsync(issue => seedWorkplaceIds.Contains(issue.WorkplaceId)));
+
+        // Så: ett av dem stängdes för ungefär elva månader sedan, så att arkivet har något att visa ett år bakåt (US-3.3, KF-4).
+        // Det ligger inom det senaste året men långt utanför de senaste 30 dagarna.
+        var oldest = await db.Issues
+            .Where(issue => seedWorkplaceIds.Contains(issue.WorkplaceId) && issue.ClosedAt != null)
+            .OrderBy(issue => issue.ClosedAt)
+            .FirstAsync();
+        Assert.Equal("Hytt 7312", oldest.Location);
+        Assert.Equal(IssueStatus.CannotBeResolvedOnBoard, oldest.Status);
+        Assert.InRange(oldest.ClosedAt!.Value, DateTime.UtcNow.AddYears(-1), DateTime.UtcNow.AddDays(-300));
 
         // Så: exakt ett exempelproblem är återkommande, det öppna i hytt 7312 (KF-6).
         // Markeringen har alltså klarat vägen till databasen och tillbaka.

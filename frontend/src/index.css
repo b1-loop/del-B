@@ -179,6 +179,18 @@ a.btn {
   border-color: var(--red);
 }
 
+/* En upplysning som ska synas tydligt, t.ex. hänvisningen till säkerhetsrapporteringen.
+   Den breda röda kanten till vänster och den nedsänkta bakgrunden skiljer den från vanlig text,
+   som i prototypen. Texten har den vanliga textfärgen, så att den är lätt att läsa. */
+.notice {
+  margin: 0;
+  padding: 9px 12px;
+  background: var(--sunk);
+  border-left: 4px solid var(--red);
+  border-radius: 8px;
+  font-size: 0.88rem;
+}
+
 /* Felet under ett fält, t.ex. "Plats måste anges." */
 .field-error {
   color: var(--red);

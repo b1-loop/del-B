@@ -136,4 +136,31 @@ public class IssueService
 
         return issue;
     }
+
+    // Samma text oavsett om problemet saknas eller hör till en annan arbetsplats (MB-3, beslut 35).
+    private const string CommentNotAllowed = "Du har inte behörighet att kommentera det här problemet.";
+
+    // Lägger till en kommentar på ett öppet problem (US-1.5), t.ex. "tekniker kallad".
+    // Bara personal och skiftledare på problemets arbetsplats får kommentera (MB-3).
+    public async Task AddCommentAsync(CurrentUser user, int issueId, AddCommentRequest request, DateTime utcNow)
+    {
+        // 1. Hämta problemet. Det är problemet som säger vilken arbetsplats det hör till.
+        var issue = await _issues.GetByIdAsync(issueId);
+
+        // 2. Får användaren ändra på den arbetsplatsen? Ett problem som inte finns ger samma nej
+        //    som ett problem på någon annans arbetsplats, så att svaret inte avslöjar vilka problem som finns.
+        //    Kontrollen görs före allt annat, så att den som nekas inte får veta om texten var giltig.
+        if (issue is null || !_access.CanChange(user, issue.WorkplaceId))
+        {
+            throw new ForbiddenException(CommentNotAllowed);
+        }
+
+        // 3. Lägg till kommentaren. Reglerna finns i Issue: en tom kommentar eller ett stängt problem
+        //    ger DomainException, och då ändras ingenting. Vem och när kommer från token och servern.
+        //    "?? """ gör om en saknad text till en tom, som Issue sedan säger nej till.
+        issue.AddComment(user.Id, request.Comment ?? "", utcNow);
+
+        // 4. Först här sparas kommentaren.
+        await _issues.SaveChangesAsync();
+    }
 }

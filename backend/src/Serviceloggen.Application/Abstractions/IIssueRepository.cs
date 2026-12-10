@@ -30,4 +30,13 @@ public interface IIssueRepository
     // Här tas en entitet emot och inte en läsmodell: det är entiteten som har kontrollerat reglerna.
     // Metoden kontrollerar inte vem som sparar. Det gör användningsfallet innan den anropas (MB-3).
     Task AddAsync(Issue issue);
+
+    // Hämtar ett problem som entitet, för att kunna ändra det: kommentera (US-1.5) eller stänga (US-1.6).
+    // Till skillnad från GetDetailsAsync är svaret själva entiteten med sina regler, inte en läsmodell för visning.
+    // Svaret är null om problemet inte finns.
+    Task<Issue?> GetByIdAsync(int issueId);
+
+    // Sparar det som har ändrats på problem som har hämtats med GetByIdAsync.
+    // Ingenting når databasen förrän den här metoden har anropats.
+    Task SaveChangesAsync();
 }

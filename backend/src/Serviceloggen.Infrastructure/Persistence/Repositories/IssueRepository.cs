@@ -138,4 +138,21 @@ public class IssueRepository : IIssueRepository
         // Efteråt har EF Core fyllt i issue.Id med numret som databasen delade ut.
         await _db.SaveChangesAsync();
     }
+
+    // Hämtar ett problem som entitet, för att kunna ändra det (US-1.5, US-1.6).
+    // Här används inte AsNoTracking, till skillnad från frågorna som bara läser. EF Core kommer då ihåg
+    // hur problemet såg ut när det hämtades (ändringsspårning) och kan se vad som har ändrats när det ska sparas.
+    // Historiken hämtas inte med. En ny händelse som läggs till sparas ändå, och de gamla rörs inte.
+    public async Task<Issue?> GetByIdAsync(int issueId)
+    {
+        return await _db.Issues.SingleOrDefaultAsync(issue => issue.Id == issueId);
+    }
+
+    // Skickar ändringarna på de hämtade problemen till databasen, i en transaktion.
+    // EF Core jämför med hur problemen såg ut när de hämtades och sparar bara skillnaden,
+    // t.ex. en ny rad i historiken.
+    public async Task SaveChangesAsync()
+    {
+        await _db.SaveChangesAsync();
+    }
 }

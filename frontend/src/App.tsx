@@ -3,6 +3,7 @@ import { roleLabels } from './api/auth.ts'
 import { useAuth } from './auth/AuthContext.ts'
 import { GuestOnly } from './auth/GuestOnly.tsx'
 import { RequireAuth } from './auth/RequireAuth.tsx'
+import { HandoverPage } from './pages/HandoverPage.tsx'
 import { HomePage } from './pages/HomePage.tsx'
 import { IssuePage } from './pages/IssuePage.tsx'
 import { LogIssuePage } from './pages/LogIssuePage.tsx'
@@ -53,6 +54,8 @@ function App() {
           <Route path="/problem/:id" element={<IssuePage />} />
           {/* Formuläret för att logga ett nytt problem på den egna arbetsplatsen. */}
           <Route path="/logga" element={<LogIssuePage />} />
+          {/* Skiftledarens överlämning till nästa skift. API:t nekar alla andra roller. */}
+          <Route path="/overlamning" element={<HandoverPage />} />
         </Route>
 
         {/* Alla andra adresser skickas till startsidan, som i sin tur skickar utloggade till inloggningen. */}

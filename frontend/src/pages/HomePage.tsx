@@ -29,6 +29,14 @@ export function HomePage() {
           <Link className="btn" to="/logga">
             + Logga problem
           </Link>
+
+          {/* Bara skiftledaren lämnar över skiftet (US-2.1). Knappen visas inte för personalen,
+              för att inte visa något som ändå nekas. Det är API:t som avgör: personal som skriver adressen får 403. */}
+          {user.role === 'ShiftLeader' && (
+            <Link className="btn ghost" to="/overlamning">
+              Överlämning
+            </Link>
+          )}
         </>
       ) : user.role === 'RouteManager' ? (
         // Ruttansvarig: listan över arbetsplatserna på de egna rutterna (beslut 30).

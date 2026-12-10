@@ -1,0 +1,13 @@
+# .dockerignore talar om vilka filer som INTE ska skickas till Docker när imagen byggs.
+# Den fungerar som .gitignore, fast för "docker build".
+
+# Byggresultat från datorn. De är byggda för Windows och ska inte blandas ihop med bygget i imagen.
+**/bin/
+**/obj/
+
+# Testprojekten behövs inte i imagen. De körs i CI.
+tests/
+
+# Filer som bara hör till utvecklingsmiljön.
+**/.vs/
+**/*.user

@@ -1,0 +1,7 @@
+# Filer som inte ska skickas till Docker när frontendens image byggs.
+
+# Paketen installeras i imagen med "npm ci". De på datorn är hämtade för Windows.
+node_modules/
+
+# Bygget görs i imagen. Ett gammalt bygge från datorn ska inte följa med.
+dist/

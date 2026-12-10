@@ -27,6 +27,12 @@ export function WorkplacePage() {
       {/* "key" gör att React bygger upp vyn på nytt om id i adressen byts,
           så att förra arbetsplatsens problem inte blinkar förbi medan de nya hämtas. */}
       <OpenIssues key={workplaceId} workplaceId={workplaceId} />
+
+      {/* Ruttansvarig får söka i arkivet för arbetsplatserna på sin rutt (US-3.3, behörighetsmatrisen).
+          Får användaren inte se arbetsplatsen visar arkivet samma 403 som listan ovan. */}
+      <Link className="btn ghost" to={`/arbetsplatser/${workplaceId}/arkiv`}>
+        Arkiv
+      </Link>
     </main>
   )
 }

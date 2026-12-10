@@ -322,6 +322,28 @@ a.card:focus-visible {
   outline: none;
 }
 
+/* Ett kort för ett stängt problem i arkivet. Kanten till vänster är dämpad,
+   eftersom den röda betyder status Öppen. Statusen står i stället som en märkning i kortet. */
+.card.closed {
+  border-left-color: var(--line);
+}
+
+/* Stängningskommentaren i ett arkivkort: vad som gjordes. Ett långt ord bryts i stället för att sticka ut. */
+.closing-comment {
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+/* "Inga träffar" i arkivet: texten och förslaget på en bredare sökning under varandra, med luft emellan. */
+.no-hits {
+  display: grid;
+  gap: 8px;
+}
+
+.no-hits p {
+  margin: 0;
+}
+
 /* Länken tillbaka, överst på en undersida. */
 .back {
   color: var(--accent);

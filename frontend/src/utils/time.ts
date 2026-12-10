@@ -28,6 +28,14 @@ export function formatDate(isoUtc: string): string {
   return dateFormat.format(new Date(isoUtc)).replace('.', '')
 }
 
+// Dag, månad och år, t.ex. "12 nov. 2025". Används i arkivet, där träffarna kan vara mer än ett år gamla.
+const fullDateFormat = new Intl.DateTimeFormat('sv-SE', { day: 'numeric', month: 'short', year: 'numeric', timeZone: TIME_ZONE })
+
+// Dag, månad och år för en tid från API:t, i svensk tid: "12 nov 2025".
+export function formatFullDate(isoUtc: string): string {
+  return fullDateFormat.format(new Date(isoUtc)).replace('.', '')
+}
+
 // Sant om tiden från API:t är samma dag som "now", räknat i svensk tid.
 // "now" går att skicka in för att funktionen ska kunna provas med en fast tid. Utan den används klockan.
 export function isSameDay(isoUtc: string, now: Date = new Date()): boolean {

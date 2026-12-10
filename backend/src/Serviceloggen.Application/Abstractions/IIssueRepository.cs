@@ -31,6 +31,14 @@ public interface IIssueRepository
     // avgörs av domänen, hos den som anropar, på samma sätt som för GetLocationsLoggedSinceAsync.
     Task<IReadOnlyList<OpenIssueItem>> GetOpenInCategoryAsync(int workplaceId, int categoryId);
 
+    // Söker bland de stängda problemen på en arbetsplats, senast stängda först (US-3.3).
+    // "words" är sökorden. Ett problem är en träff om varje ord finns i platsen eller i kategorins namn,
+    // utan hänsyn till stora och små bokstäver. En tom lista ger alla stängda problem.
+    // "closedFromUtc" begränsar till problem som stängdes vid eller efter den tiden. null betyder ingen gräns.
+    // "limit" är det högsta antalet träffar som lämnas tillbaka.
+    // Metoden kontrollerar inte vem som frågar. Det gör användningsfallet innan den anropas (MB-3).
+    Task<IReadOnlyList<ClosedIssueItem>> SearchClosedAsync(int workplaceId, IReadOnlyList<string> words, DateTime? closedFromUtc, int limit);
+
     // Sparar ett nytt problem tillsammans med dess historik (US-1.1).
     // Efter anropet har problemet fått sitt id från databasen, så den som anropar kan läsa issue.Id.
     // Här tas en entitet emot och inte en läsmodell: det är entiteten som har kontrollerat reglerna.

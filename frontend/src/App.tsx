@@ -3,6 +3,7 @@ import { roleLabels } from './api/auth.ts'
 import { useAuth } from './auth/AuthContext.ts'
 import { GuestOnly } from './auth/GuestOnly.tsx'
 import { RequireAuth } from './auth/RequireAuth.tsx'
+import { ArchivePage } from './pages/ArchivePage.tsx'
 import { HandoverPage } from './pages/HandoverPage.tsx'
 import { HomePage } from './pages/HomePage.tsx'
 import { IssuePage } from './pages/IssuePage.tsx'
@@ -50,6 +51,8 @@ function App() {
           <Route path="/" element={<HomePage />} />
           {/* ":id" är en parameter: /arbetsplatser/2 ger sidan värdet 2. */}
           <Route path="/arbetsplatser/:id" element={<WorkplacePage />} />
+          {/* Arkivet: sökning bland arbetsplatsens stängda problem (US-3.3). */}
+          <Route path="/arbetsplatser/:id/arkiv" element={<ArchivePage />} />
           {/* Ett enskilt problem med historik. Korten i listan över öppna problem länkar hit. */}
           <Route path="/problem/:id" element={<IssuePage />} />
           {/* Formuläret för att logga ett nytt problem på den egna arbetsplatsen. */}

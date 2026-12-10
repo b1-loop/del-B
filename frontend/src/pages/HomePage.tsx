@@ -42,6 +42,11 @@ export function HomePage() {
               Överlämning
             </Link>
           )}
+
+          {/* Arkivet med arbetsplatsens stängda problem (US-3.3, wireframe V2). Både personal och skiftledare får söka. */}
+          <Link className="btn ghost" to={`/arbetsplatser/${user.workplaceId}/arkiv`}>
+            Arkiv
+          </Link>
         </>
       ) : user.role === 'RouteManager' ? (
         // Ruttansvarig: listan över arbetsplatserna på de egna rutterna (beslut 30).

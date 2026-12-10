@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Serviceloggen.Application.Abstractions;
+using Serviceloggen.Application.Exceptions;
 using Serviceloggen.Application.Issues;
 using Serviceloggen.Domain.Entities;
 using Serviceloggen.Domain.Enums;
@@ -72,6 +73,7 @@ public class IssueRepository : IIssueRepository
                 issue.IsRecurring,
                 CreatedByName = createdBy.Name,
                 issue.CreatedAt,
+                issue.Version,
             })
             // Id är unikt, så det finns en rad eller ingen. Finns ingen blir svaret null.
             .SingleOrDefaultAsync();
@@ -111,6 +113,7 @@ public class IssueRepository : IIssueRepository
             head.IsRecurring,
             head.CreatedByName,
             head.CreatedAt,
+            head.Version,
             history);
     }
 
@@ -151,8 +154,19 @@ public class IssueRepository : IIssueRepository
     // Skickar ändringarna på de hämtade problemen till databasen, i en transaktion.
     // EF Core jämför med hur problemen såg ut när de hämtades och sparar bara skillnaden,
     // t.ex. en ny rad i historiken.
+    // Kolumnen Version är en samtidighetsmarkör. Har någon annan ändrat problemet sedan det hämtades
+    // kastar EF Core DbUpdateConcurrencyException, och ingenting sparas. Det felet är EF Cores eget och får inte
+    // läcka in i Application, som inte känner till EF Core. Därför görs det här om till ConflictException,
+    // som Application äger och API:t svarar 409 på (US-1.6, fjärde kriteriet).
     public async Task SaveChangesAsync()
     {
-        await _db.SaveChangesAsync();
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new ConflictException(IssueService.IssueHasChanged);
+        }
     }
 }

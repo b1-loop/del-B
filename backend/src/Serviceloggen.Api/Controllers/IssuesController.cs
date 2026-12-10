@@ -6,7 +6,7 @@ namespace Serviceloggen.Api.Controllers;
 
 // Tar emot anrop som gäller ett enskilt problem.
 // Controllern är tunn, som de andra: den tar reda på vem som anropar, lämnar över till IssueService
-// och skickar tillbaka svaret. Vem som får läsa problemet avgörs i IssueService, inte här.
+// och skickar tillbaka svaret. Vem som får läsa, kommentera och stänga avgörs i IssueService, inte här.
 // Klassen har inget [AllowAnonymous], så alla anrop kräver en giltig token (FallbackPolicy i Program.cs).
 // Det finns ingen metod för DELETE, och det ska det inte göra: inget problem raderas (KF-4).
 [ApiController]
@@ -47,6 +47,22 @@ public class IssuesController : ControllerBase
     {
         // Vem som kommenterar kommer från token och tiden från serverns klocka, aldrig från anropet.
         await _issueService.AddCommentAsync(User.ToCurrentUser(), id, request, DateTime.UtcNow);
+
+        return NoContent();
+    }
+
+    // POST /api/issues/{id}/close
+    // Stänger problemet som Åtgärdad eller Kan inte åtgärdas ombord, med en kommentar om vad som gjordes (US-1.6).
+    // Svarar 204 när problemet är stängt.
+    // Svarar 403 om användaren inte är skiftledare på problemets arbetsplats, eller om problemet inte finns (MB-1, MB-3).
+    // Svarar 400 om kommentaren saknas eller statusen inte är en av de två som stänger.
+    // Svarar 409 om problemet har ändrats sedan användaren hämtade det. Svarar 401 utan giltig token.
+    // Det är POST och inte DELETE: problemet tas inte bort, det får en ny status och finns kvar (KF-4).
+    [HttpPost("{id:int}/close")]
+    public async Task<IActionResult> CloseIssue(int id, CloseIssueRequest request)
+    {
+        // Vem som stänger kommer från token och tiden från serverns klocka, aldrig från anropet.
+        await _issueService.CloseIssueAsync(User.ToCurrentUser(), id, request, DateTime.UtcNow);
 
         return NoContent();
     }

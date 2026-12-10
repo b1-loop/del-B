@@ -53,6 +53,12 @@ public class Issue
     // Ett nytt problem är inte återkommande förrän någon har sagt det med MarkAsRecurring().
     public bool IsRecurring { get; private set; }
 
+    // Problemets versionsnummer. Det börjar på 1 och ökas med ett varje gång problemet ändras,
+    // alltså vid varje kommentar och när det stängs.
+    // Numret används för att upptäcka att någon annan har ändrat problemet under tiden (US-1.6, fjärde kriteriet):
+    // den som stänger skickar med versionen hen såg, och stämmer den inte längre nekas stängningen.
+    public int Version { get; private set; }
+
     // Historiken som en privat lista. Bara klassens egna metoder kan lägga till i den.
     private readonly List<IssueEvent> _events = new();
 
@@ -96,6 +102,9 @@ public class Issue
         CreatedById = createdById;
         CreatedAt = createdAt;
         Status = IssueStatus.Open;
+
+        // Ett nytt problem har version 1.
+        Version = 1;
 
         // Historiken börjar med händelsen "Skapad", så att det syns vem som loggade och när.
         _events.Add(new IssueEvent(createdById, IssueEventType.Created, IssueStatus.Open, comment: null, createdAt));
@@ -156,6 +165,10 @@ public class Issue
 
         // toStatus är null eftersom en kommentar inte byter status.
         _events.Add(new IssueEvent(userId, IssueEventType.Comment, toStatus: null, trimmedComment, at));
+
+        // Problemet har ändrats, så det får en ny version. Raden står sist: nekas kommentaren ovanför
+        // har metoden redan avbrutits, och då är versionen densamma som förut.
+        Version++;
     }
 
     // Stänger problemet och sparar vad som gjordes (US-1.6, KF-5).
@@ -194,6 +207,7 @@ public class Issue
         ClosedById = userId;
         ClosedAt = at;
         _events.Add(new IssueEvent(userId, IssueEventType.Closed, toStatus, trimmedComment, at));
+        Version++;
     }
 
     // Hjälpmetod som kontrollerar en text som användaren har skrivit och lämnar tillbaka den rensad.

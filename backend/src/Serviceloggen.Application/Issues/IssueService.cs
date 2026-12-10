@@ -4,6 +4,7 @@ using Serviceloggen.Application.Auth;
 using Serviceloggen.Application.Exceptions;
 using Serviceloggen.Application.Workplaces;
 using Serviceloggen.Domain.Entities;
+using Serviceloggen.Domain.Enums;
 using Serviceloggen.Domain.Exceptions;
 
 namespace Serviceloggen.Application.Issues;
@@ -161,6 +162,48 @@ public class IssueService
         issue.AddComment(user.Id, request.Comment ?? "", utcNow);
 
         // 4. Först här sparas kommentaren.
+        await _issues.SaveChangesAsync();
+    }
+
+    // Samma text oavsett om problemet saknas, hör till en annan arbetsplats eller om rollen är fel (MB-1, MB-3).
+    private const string CloseNotAllowed = "Du har inte behörighet att stänga det här problemet.";
+
+    // Texten när problemet har ändrats sedan användaren hämtade det. Samma text används av repositoryt.
+    public const string IssueHasChanged = "Någon annan har ändrat problemet under tiden. Läs det senaste och försök igen.";
+
+    // Stänger ett problem som Åtgärdad eller Kan inte åtgärdas ombord, med en kommentar om vad som gjordes (US-1.6).
+    // Bara skiftledaren på problemets arbetsplats får stänga (KF-1, MB-1).
+    public async Task CloseIssueAsync(CurrentUser user, int issueId, CloseIssueRequest request, DateTime utcNow)
+    {
+        // 1. Hämta problemet. Det är problemet som säger vilken arbetsplats det hör till.
+        var issue = await _issues.GetByIdAsync(issueId);
+
+        // 2. Får användaren stänga? Kontrollen görs före allt annat, så att personal som skickar anropet direkt
+        //    till API:t får 403 utan att få veta om resten av anropet var giltigt (MB-1).
+        if (issue is null || !_access.CanClose(user, issue.WorkplaceId))
+        {
+            throw new ForbiddenException(CloseNotAllowed);
+        }
+
+        // 3. Versionen måste finnas med. Utan den går det inte att veta vilken bild av problemet användaren hade.
+        if (request.Version is null)
+        {
+            throw new DomainException("Anropet saknar problemets version.");
+        }
+
+        // 4. Tittade användaren på det senaste läget? Varje kommentar och stängning ger problemet en ny version.
+        //    Stämmer numren inte har någon annan ändrat problemet under tiden, och då stängs det inte (fjärde kriteriet).
+        if (request.Version != issue.Version)
+        {
+            throw new ConflictException(IssueHasChanged);
+        }
+
+        // 5. Stäng. Reglerna finns i Issue: kommentaren krävs, och statusen måste vara en av de två som stänger.
+        //    Saknas statusen i anropet skickas Öppen in, som Issue säger nej till med en text om vilka val som finns.
+        issue.Close(user.Id, request.Status ?? IssueStatus.Open, request.Comment ?? "", utcNow);
+
+        // 6. Först här sparas stängningen. Har någon hunnit ändra problemet mellan steg 1 och nu
+        //    upptäcker databasen det, och repositoryt kastar ConflictException.
         await _issues.SaveChangesAsync();
     }
 }

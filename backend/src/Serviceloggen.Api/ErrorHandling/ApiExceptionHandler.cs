@@ -34,7 +34,7 @@ public class ApiExceptionHandler : IExceptionHandler
         }
 
         // Väljer statuskod, rubrik och text efter vilken sorts fel det är.
-        // De två första är fel som vi själva har kastat med en text som är skriven för användaren.
+        // De tre första är fel som vi själva har kastat med en text som är skriven för användaren.
         var (status, title, detail) = exception switch
         {
             // Användaren är inloggad men får inte göra det här (US-5.2, MB-1, MB-3).
@@ -43,13 +43,17 @@ public class ApiExceptionHandler : IExceptionHandler
             // En verksamhetsregel bröts, t.ex. att stänga ett problem utan kommentar.
             DomainException => (StatusCodes.Status400BadRequest, "Det går inte att göra så", exception.Message),
 
+            // Det som skulle ändras har ändrats av någon annan under tiden (US-1.6, fjärde kriteriet).
+            // 409 Conflict säger till appen: hämta det senaste läget och låt användaren försöka igen.
+            ConflictException => (StatusCodes.Status409Conflict, "Problemet har ändrats", exception.Message),
+
             // Allt annat är ett programfel. Användaren får en allmän text och aldrig felets egen,
             // eftersom den kan innehålla tabellnamn, sökvägar eller annat som hjälper en angripare.
             _ => (StatusCodes.Status500InternalServerError, "Något gick fel", "Ett oväntat fel inträffade. Försök igen om en stund.")
         };
 
         // Oväntade fel skrivs i serverns logg med alla detaljer, så att de går att felsöka.
-        // De två väntade felen loggas inte som fel: att någon nekas är att systemet fungerar.
+        // De väntade felen loggas inte som fel: att någon nekas är att systemet fungerar.
         if (status == StatusCodes.Status500InternalServerError)
         {
             _logger.LogError(exception, "Oväntat fel i {Method} {Path}", httpContext.Request.Method, httpContext.Request.Path);

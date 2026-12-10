@@ -20,6 +20,10 @@ public class HandoverService
     // Samma text oavsett om skiftet saknas eller är någon annans, så att svaret inte avslöjar vilka skift som finns.
     private const string NotYourShift = "Du har inte behörighet att lämna över det här skiftet.";
 
+    // Texten när ett skift redan är överlämnat. Den är "public" eftersom HandoverRepository använder samma text
+    // när databasen stoppar en andra överlämning som kom i exakt samma ögonblick som den första.
+    public const string AlreadyHandedOver = "Skiftet är redan överlämnat.";
+
     private readonly IShiftRepository _shifts;
     private readonly IHandoverRepository _handovers;
     private readonly IIssueRepository _issues;
@@ -63,7 +67,7 @@ public class HandoverService
         //    och mätvärdet "kvitterad inom 30 minuter" går att räkna på.
         if (await _handovers.ExistsForShiftAsync(shiftId))
         {
-            throw new DomainException("Skiftet är redan överlämnat.");
+            throw new DomainException(AlreadyHandedOver);
         }
 
         // 5. Alla öppna problem på arbetsplatsen följer med. Listan hämtas här och kommer aldrig från anropet,

@@ -1,6 +1,9 @@
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Serviceloggen.Application.Abstractions;
+using Serviceloggen.Application.Handovers;
 using Serviceloggen.Domain.Entities;
+using Serviceloggen.Domain.Exceptions;
 
 namespace Serviceloggen.Infrastructure.Persistence.Repositories;
 
@@ -27,8 +30,21 @@ public class HandoverRepository : IHandoverRepository
         // hänger på överlämningen och följer med av sig själva.
         _db.Handovers.Add(handover);
 
-        // Allt sparas i en transaktion: överlämningen och hela listan med problem, eller ingenting.
-        // En halv överlämning, där några problem saknas, kan alltså inte uppstå.
-        await _db.SaveChangesAsync();
+        try
+        {
+            // Allt sparas i en transaktion: överlämningen och hela listan med problem, eller ingenting.
+            // En halv överlämning, där några problem saknas, kan alltså inte uppstå.
+            await _db.SaveChangesAsync();
+        }
+        // Två anrop för samma skift i exakt samma ögonblick hinner båda förbi kontrollen i HandoverService,
+        // eftersom ingen av överlämningarna är sparad när den andra frågar. Då är det databasens unika index
+        // på FromShiftId som stoppar den andra. PostgreSQL svarar med felkoden 23505 ("unique violation").
+        // "when" gör att bara just det felet fångas. Alla andra databasfel går vidare som vanligt och blir 500.
+        // Felet görs om till samma DomainException som kontrollen ger, så att svaret blir 400 med en begriplig text.
+        catch (DbUpdateException exception)
+            when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            throw new DomainException(HandoverService.AlreadyHandedOver);
+        }
     }
 }

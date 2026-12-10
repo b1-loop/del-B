@@ -99,6 +99,39 @@ export function getDuplicate(error: unknown): OpenIssue | null {
   return existing as OpenIssue
 }
 
+// En träff i arkivet, från GET /api/issues/search. Speglar backendens ClosedIssueItem.
+export type ClosedIssue = {
+  id: number
+  location: string
+  categoryName: string
+  // Åtgärdad eller Kan inte åtgärdas ombord. Aldrig Öppen: öppna problem finns inte i arkivet.
+  status: ClosingStatus
+  // När problemet stängdes, som text i UTC.
+  closedAt: string
+  closedByName: string
+  // Kommentaren som skrevs när problemet stängdes, alltså vad som gjordes.
+  closingComment: string
+}
+
+// Det högsta antalet träffar som API:t lämnar. Samma värde som backendens IssueService.MaxSearchResults.
+// Sidan använder det för att kunna säga till när det kan finnas fler träffar än de som visas.
+export const MAX_SEARCH_RESULTS = 50
+
+// Söker bland de stängda problemen på en arbetsplats, senast stängda först (US-3.3).
+// "query" är söktexten: varje ord ska finnas i platsen eller i kategorins namn. Tom text ger allt i perioden.
+// "from" är periodens början som text i UTC, eller null för ingen gräns bakåt.
+// Ger 403 (ett ApiError) om användaren inte får se arbetsplatsen, och 400 om söktexten är för lång.
+export function searchClosedIssues(workplaceId: number, query: string, from: string | null): Promise<ClosedIssue[]> {
+  // URLSearchParams bygger det som står efter frågetecknet i en adress, och gör om tecken som mellanslag,
+  // % och Ö så att de kan skickas. Vi behöver alltså inte göra det för hand.
+  const params = new URLSearchParams({ workplaceId: String(workplaceId) })
+
+  if (query.trim() !== '') params.set('q', query)
+  if (from !== null) params.set('from', from)
+
+  return api<ClosedIssue[]>(`/issues/search?${params.toString()}`)
+}
+
 // Lägger till en kommentar på ett öppet problem (US-1.5).
 // Bara texten skickas. Vem som skrev och när bestämmer API:t, ur token och serverns klocka.
 // Ger 400 (ett ApiError) om kommentaren är tom eller problemet är stängt, och 403 om användaren

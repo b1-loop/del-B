@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatDate, formatTime, formatWhen, isSameDay } from './time.ts'
+import { formatDate, formatFullDate, formatTime, formatWhen, isSameDay } from './time.ts'
 
 // Tester för hjälpfunktionerna som gör om tider från API:t till text.
 // API:t skickar alltid UTC, och appen visar alltid svensk tid, oavsett hur datorn eller telefonen är inställd.
@@ -32,6 +32,17 @@ describe('formatDate', () => {
   it('visar det svenska datumet när det redan är nästa dag i Sverige', () => {
     // 23:30 UTC den 8 december är 00:30 den 9 december i Sverige.
     expect(formatDate('2026-12-08T23:30:00Z')).toBe('9 dec')
+  })
+})
+
+describe('formatFullDate', () => {
+  it('visar dag, månad och år utan punkt efter månaden', () => {
+    expect(formatFullDate('2025-11-12T12:00:00Z')).toBe('12 nov 2025')
+  })
+
+  it('visar det svenska året när det redan är nyår i Sverige', () => {
+    // 23:30 UTC på nyårsafton är 00:30 den 1 januari i Sverige.
+    expect(formatFullDate('2025-12-31T23:30:00Z')).toBe('1 jan 2026')
   })
 })
 

@@ -1,3 +1,4 @@
+import { Link } from 'react-router'
 import { useAuth } from '../auth/AuthContext.ts'
 import { ManagedWorkplaces } from './ManagedWorkplaces.tsx'
 import { OpenIssues } from './OpenIssues.tsx'
@@ -20,8 +21,15 @@ export function HomePage() {
   return (
     <main className="screen">
       {user.workplaceId !== null ? (
-        // Personal och skiftledare: de öppna problemen på den egna arbetsplatsen.
-        <OpenIssues workplaceId={user.workplaceId} />
+        // Personal och skiftledare: de öppna problemen på den egna arbetsplatsen,
+        // och knappen för att logga ett nytt. Knappen finns bara här, inte i ruttansvarigs vyer,
+        // eftersom ruttansvarig inte får logga. Det är för att inte visa något som ändå nekas av API:t.
+        <>
+          <OpenIssues workplaceId={user.workplaceId} />
+          <Link className="btn" to="/logga">
+            + Logga problem
+          </Link>
+        </>
       ) : user.role === 'RouteManager' ? (
         // Ruttansvarig: listan över arbetsplatserna på de egna rutterna (beslut 30).
         <ManagedWorkplaces />

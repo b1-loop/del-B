@@ -46,6 +46,28 @@ export const statusLabels: Record<IssueStatus, string> = {
   CannotBeResolvedOnBoard: 'Kan inte åtgärdas ombord',
 }
 
+// Det formuläret "Logga problem" skickar in. Speglar backendens LogIssueRequest.
+// Här finns varken arbetsplats, person, tid eller status. Dem bestämmer API:t:
+// arbetsplatsen står i adressen, personen i token och tiden är serverns.
+export type NewIssue = {
+  // null så länge ingen kategori är vald. Då svarar API:t med felet "Välj en kategori."
+  categoryId: number | null
+  location: string
+  description: string
+}
+
+// Svaret när ett problem har loggats: det nya problemets id.
+export type IssueCreated = {
+  id: number
+}
+
+// Loggar ett nytt problem på en arbetsplats (US-1.1).
+// Ger 400 (ett ApiError med fieldErrors) om något fält saknas, med ett meddelande per fält,
+// och 403 om användaren inte får logga på arbetsplatsen (MB-3).
+export function logIssue(workplaceId: number, issue: NewIssue): Promise<IssueCreated> {
+  return api<IssueCreated>(`/workplaces/${workplaceId}/issues`, { method: 'POST', body: issue })
+}
+
 // Hämtar ett problem med sin historik.
 // Ger 403 (ett ApiError) om problemet hör till en arbetsplats som användaren inte får se,
 // och samma 403 om problemet inte finns. Det är API:t som avgör det, inte den här koden (MB-3).

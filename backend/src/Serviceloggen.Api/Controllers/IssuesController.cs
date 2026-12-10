@@ -35,4 +35,19 @@ public class IssuesController : ControllerBase
         // som ApiExceptionHandler gör om till 403.
         return Ok(issue);
     }
+
+    // POST /api/issues/{id}/comments
+    // Lägger till en kommentar i problemets historik (US-1.5).
+    // Svarar 204 när kommentaren är sparad. 204 betyder "det gick bra, och det finns inget att skicka tillbaka":
+    // den som vill se den nya historiken hämtar problemet igen med GET /api/issues/{id}.
+    // Svarar 403 om användaren inte är personal eller skiftledare på problemets arbetsplats, eller om problemet
+    // inte finns (MB-3). Svarar 400 om kommentaren är tom eller problemet är stängt. Svarar 401 utan giltig token.
+    [HttpPost("{id:int}/comments")]
+    public async Task<IActionResult> AddComment(int id, AddCommentRequest request)
+    {
+        // Vem som kommenterar kommer från token och tiden från serverns klocka, aldrig från anropet.
+        await _issueService.AddCommentAsync(User.ToCurrentUser(), id, request, DateTime.UtcNow);
+
+        return NoContent();
+    }
 }

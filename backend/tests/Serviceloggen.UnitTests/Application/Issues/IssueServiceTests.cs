@@ -232,5 +232,24 @@ public class IssueServiceTests
             // Task.FromResult gör ett färdigt svar av ett värde, eftersom här inte finns något att vänta på.
             return Task.FromResult(result);
         }
+
+        // Enskilda problem som testerna har lagt in, med problemets id som nyckel.
+        private readonly Dictionary<int, IssueDetails> _details = new();
+
+        // Varje uppslag av ett enskilt problem skrivs upp här.
+        public List<int> RequestedIssueIds { get; } = new();
+
+        public void AddDetails(IssueDetails details)
+        {
+            _details[details.Id] = details;
+        }
+
+        public Task<IssueDetails?> GetDetailsAsync(int issueId)
+        {
+            RequestedIssueIds.Add(issueId);
+
+            // Finns inget problem med det id:t blir svaret null, precis som i det riktiga repositoryt.
+            return Task.FromResult(_details.GetValueOrDefault(issueId));
+        }
     }
 }

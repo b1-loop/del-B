@@ -45,4 +45,71 @@ public class IssueRepository : IIssueRepository
         // Först här skickas frågan till databasen. Raderna ovanför beskriver bara vad vi vill ha.
         return await query.ToListAsync();
     }
+
+    // Hämtar ett problem med sin historik (wireframe V4). Svarar null om problemet inte finns.
+    // Det görs med två frågor: först problemet självt, sedan dess händelser.
+    // En enda fråga hade gett en rad per händelse, med problemets uppgifter upprepade på varje rad.
+    public async Task<IssueDetails?> GetDetailsAsync(int issueId)
+    {
+        // Fråga 1: problemet, med namnen på arbetsplatsen, kategorin och den som loggade.
+        // "new { ... }" skapar en anonym typ: en tillfällig behållare som bara finns i den här metoden.
+        var head = await (
+            from issue in _db.Issues
+            join workplace in _db.Workplaces on issue.WorkplaceId equals workplace.Id
+            join category in _db.Categories on issue.CategoryId equals category.Id
+            join createdBy in _db.Users on issue.CreatedById equals createdBy.Id
+            where issue.Id == issueId
+            select new
+            {
+                issue.Id,
+                issue.WorkplaceId,
+                WorkplaceName = workplace.Name,
+                issue.Location,
+                CategoryName = category.Name,
+                issue.Description,
+                issue.Status,
+                issue.IsRecurring,
+                CreatedByName = createdBy.Name,
+                issue.CreatedAt,
+            })
+            // Id är unikt, så det finns en rad eller ingen. Finns ingen blir svaret null.
+            .SingleOrDefaultAsync();
+
+        if (head is null)
+        {
+            return null;
+        }
+
+        // Fråga 2: historiken. Händelserna nås genom sitt problem (issue.Events), som överallt annars.
+        // Den andra "from"-raden betyder "för varje händelse på det här problemet".
+        var history = await (
+            from issue in _db.Issues
+            where issue.Id == issueId
+            from issueEvent in issue.Events
+            // Slår upp namnet på den som gjorde händelsen.
+            join user in _db.Users on issueEvent.UserId equals user.Id
+            // Äldst först. Händelsens id avgör ordningen om två händelser har exakt samma tid.
+            orderby issueEvent.At, issueEvent.Id
+            select new IssueHistoryItem(
+                issueEvent.Type,
+                issueEvent.ToStatus,
+                issueEvent.Comment,
+                user.Name,
+                issueEvent.At))
+            .ToListAsync();
+
+        // Sätter ihop de två svaren till läsmodellen.
+        return new IssueDetails(
+            head.Id,
+            head.WorkplaceId,
+            head.WorkplaceName,
+            head.Location,
+            head.CategoryName,
+            head.Description,
+            head.Status,
+            head.IsRecurring,
+            head.CreatedByName,
+            head.CreatedAt,
+            history);
+    }
 }

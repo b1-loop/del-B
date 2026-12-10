@@ -20,6 +20,10 @@ public class HandoverService
     // Samma text oavsett om skiftet saknas eller är någon annans, så att svaret inte avslöjar vilka skift som finns.
     private const string NotYourShift = "Du har inte behörighet att lämna över det här skiftet.";
 
+    // Hur många av de egna överlämningarna som visas. Vyn är till för att se om den senaste är kvitterad,
+    // inte för att bläddra i gamla. Fem räcker för de senaste dygnens skift.
+    public const int MaxSentHandovers = 5;
+
     // Samma text oavsett om överlämningen saknas eller är riktad till någon annan.
     private const string NotYourHandover = "Du har inte behörighet att kvittera den här överlämningen.";
 
@@ -107,6 +111,22 @@ public class HandoverService
         // Vem frågan gäller kommer från token. Anropet har inget id att byta ut,
         // så ingen kan be om någon annans överlämningar.
         return await _handovers.GetPendingForAsync(user.Id, user.WorkplaceId);
+    }
+
+    // Hämtar användarens egna senaste överlämningar, nyast först (US-2.2, andra kriteriet).
+    // Där ser den som lämnade över om överlämningen är kvitterad, av vem och när.
+    // Listan hänger inte på att skiftet pågår: den som lämnade över vid skiftets slut ska kunna se
+    // kvitteringen även efter att skiftet är över.
+    // Kastar ForbiddenException för alla andra roller än skiftledare.
+    public async Task<IReadOnlyList<HandoverDetails>> GetSentAsync(CurrentUser user)
+    {
+        if (user.Role != UserRole.ShiftLeader)
+        {
+            throw new ForbiddenException(OnlyShiftLeaders);
+        }
+
+        // Vems överlämningar det gäller kommer från token. Anropet har inget id att byta ut.
+        return await _handovers.GetSentByAsync(user.Id, MaxSentHandovers);
     }
 
     // Kvitterar en överlämning: sparar att användaren har läst den, och när (US-2.2, första kriteriet).

@@ -316,6 +316,50 @@ public class HandoverServiceTests
         Assert.Empty(_handovers.PendingRequests);
     }
 
+    // ---- Mina egna överlämningar (US-2.2, andra kriteriet) ----
+
+    // Den som lämnade över ser sin överlämning, med namnet på den som kvitterade och tiden.
+    [Fact]
+    public async Task GetSent_ShiftLeader_ReturnsTheirOwnHandoversWithTheAcknowledgement()
+    {
+        var acknowledged = new HandoverDetails(7, "Anton", Noon, "Tekniker kommer 06:00.", "Maja", Noon.AddMinutes(10), []);
+        _handovers.AddSent(AntonId, acknowledged);
+
+        var sent = await _service.GetSentAsync(Anton);
+
+        var handover = Assert.Single(sent);
+        Assert.Equal("Maja", handover.AcknowledgedByName);
+        Assert.Equal(Noon.AddMinutes(10), handover.AcknowledgedAt);
+    }
+
+    // Frågan ställs för den som står i token, och ber om högst fem. Maja får inte Antons överlämningar.
+    [Fact]
+    public async Task GetSent_AsksForTheUserInTheTokenAndAtMostFive()
+    {
+        _handovers.AddSent(AntonId, new HandoverDetails(7, "Anton", Noon, "Från Anton.", null, null, []));
+
+        var sent = await _service.GetSentAsync(Maja);
+
+        Assert.Empty(sent);
+        Assert.Equal((MajaId, 5), Assert.Single(_handovers.SentRequests));
+    }
+
+    // Behörighetsmatrisen: personal, ruttansvarig och admin lämnar inte över och har inget att se här.
+    [Theory]
+    [InlineData(UserRole.Staff, ShipId)]
+    [InlineData(UserRole.RouteManager, null)]
+    [InlineData(UserRole.Admin, null)]
+    public async Task GetSent_AnyOtherRole_ThrowsForbiddenWithoutAsking(UserRole role, int? workplaceId)
+    {
+        // Användaren har samma id som Anton, som har lämnat över. Det är rollen som avgör.
+        _handovers.AddSent(AntonId, new HandoverDetails(7, "Anton", Noon, "Från Anton.", null, null, []));
+        var user = new CurrentUser(AntonId, role, workplaceId);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetSentAsync(user));
+
+        Assert.Empty(_handovers.SentRequests);
+    }
+
     // ---- Kvittera en överlämning (US-2.2) ----
 
     private const int HandoverId = 70;
@@ -504,6 +548,24 @@ public class HandoverServiceTests
         {
             if (!_pending.ContainsKey(userId)) _pending[userId] = new List<HandoverDetails>();
             _pending[userId].Add(handover);
+        }
+
+        // Överlämningar som en användare själv har gjort.
+        private readonly Dictionary<int, List<HandoverDetails>> _sent = new();
+
+        public List<(int UserId, int Limit)> SentRequests { get; } = new();
+
+        public void AddSent(int userId, HandoverDetails handover)
+        {
+            if (!_sent.ContainsKey(userId)) _sent[userId] = new List<HandoverDetails>();
+            _sent[userId].Add(handover);
+        }
+
+        public Task<IReadOnlyList<HandoverDetails>> GetSentByAsync(int userId, int limit)
+        {
+            SentRequests.Add((userId, limit));
+            IReadOnlyList<HandoverDetails> result = (_sent.GetValueOrDefault(userId) ?? new List<HandoverDetails>()).Take(limit).ToList();
+            return Task.FromResult(result);
         }
 
         // Överlämningar som är riktade till en viss användare, med id:t vid sidan av som nyckel.

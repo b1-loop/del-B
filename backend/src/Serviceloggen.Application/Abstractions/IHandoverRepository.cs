@@ -22,6 +22,10 @@ public interface IHandoverRepository
     // "workplaceId" är användarens arbetsplats. Metoden kontrollerar inte rollen. Det gör användningsfallet.
     Task<IReadOnlyList<HandoverDetails>> GetPendingForAsync(int userId, int? workplaceId);
 
+    // Hämtar de senaste överlämningarna som användaren själv har gjort, nyast först och högst "limit" stycken.
+    // Där syns om de är kvitterade, av vem och när (US-2.2, andra kriteriet).
+    Task<IReadOnlyList<HandoverDetails>> GetSentByAsync(int userId, int limit);
+
     // Hämtar en överlämning som entitet, för att kunna kvittera den (US-2.2), men bara om den är riktad
     // till användaren. Regeln är densamma som i GetPendingForAsync, utom att kvitteringen inte spelar någon roll:
     // överlämningen är inte användarens egen, och går antingen till ett skift som användaren är skiftledare för

@@ -61,6 +61,20 @@ public class HandoverRepository : IHandoverRepository
         return await ToDetailsAsync(pending);
     }
 
+    // Hämtar de senaste överlämningarna som användaren själv har gjort, nyast först (US-2.2, andra kriteriet).
+    public async Task<IReadOnlyList<HandoverDetails>> GetSentByAsync(int userId, int limit)
+    {
+        var sent = _db.Handovers
+            .Where(handover => handover.HandedOverById == userId)
+            // Nyast först. Id avgör om två har exakt samma tid.
+            .OrderByDescending(handover => handover.HandedOverAt)
+            .ThenByDescending(handover => handover.Id)
+            // Take begränsar svaret i databasen, så att inte hela historiken hämtas för att visa de senaste.
+            .Take(limit);
+
+        return await ToDetailsAsync(sent);
+    }
+
     // Hämtar en överlämning som entitet, för att kunna kvittera den, men bara om den är riktad till användaren.
     // Här används inte AsNoTracking: EF Core ska komma ihåg hur överlämningen såg ut när den hämtades,
     // så att kvitteringen kan sparas och jämföras med det.

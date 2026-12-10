@@ -32,6 +32,19 @@ public class HandoversController : ControllerBase
         return Ok(pending);
     }
 
+    // GET /api/handovers/sent
+    // Svarar 200 med mina egna senaste överlämningar, nyast först och högst fem (US-2.2, andra kriteriet).
+    // Varje överlämning har namnet på den som kvitterade och tiden, eller null för båda om ingen har kvitterat.
+    // Listan är tom om jag inte har lämnat över något. Adressen har inget id: API:t utgår från vem som är inloggad.
+    // Svarar 403 för alla andra roller än skiftledare och 401 utan giltig token.
+    [HttpGet("sent")]
+    public async Task<IActionResult> GetSent()
+    {
+        var sent = await _handoverService.GetSentAsync(User.ToCurrentUser());
+
+        return Ok(sent);
+    }
+
     // POST /api/handovers/{id}/acknowledge
     // Kvitterar en överlämning: sparar att jag har läst den, och när (US-2.2).
     // Anropet har inget innehåll. Vem som kvitterar kommer från token och tiden från serverns klocka.

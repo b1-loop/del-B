@@ -68,6 +68,14 @@ export function logIssue(workplaceId: number, issue: NewIssue): Promise<IssueCre
   return api<IssueCreated>(`/workplaces/${workplaceId}/issues`, { method: 'POST', body: issue })
 }
 
+// Lägger till en kommentar på ett öppet problem (US-1.5).
+// Bara texten skickas. Vem som skrev och när bestämmer API:t, ur token och serverns klocka.
+// Ger 400 (ett ApiError) om kommentaren är tom eller problemet är stängt, och 403 om användaren
+// inte får kommentera problemet (MB-3). Svaret har inget innehåll (204), därför Promise<void>.
+export function addComment(issueId: number, comment: string): Promise<void> {
+  return api<void>(`/issues/${issueId}/comments`, { method: 'POST', body: { comment } })
+}
+
 // Hämtar ett problem med sin historik.
 // Ger 403 (ett ApiError) om problemet hör till en arbetsplats som användaren inte får se,
 // och samma 403 om problemet inte finns. Det är API:t som avgör det, inte den här koden (MB-3).

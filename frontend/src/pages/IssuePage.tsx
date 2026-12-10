@@ -7,6 +7,7 @@ import type { ClosingStatus, IssueDetails, IssueHistoryItem } from '../api/issue
 import { useAuth } from '../auth/AuthContext.ts'
 import { ErrorMessage } from '../components/ErrorMessage.tsx'
 import { Loading } from '../components/Loading.tsx'
+import { archiveSearchPath } from '../utils/archive.ts'
 import { formatWhen } from '../utils/time.ts'
 
 // Samma tre lägen som i de andra vyerna: laddar, fel eller klar. Problemet finns bara i läget "ready".
@@ -142,8 +143,21 @@ function IssueContent({ issue }: { issue: IssueDetails }) {
       {/* Statusen som en märkning. Klassen "status-Open" osv. ger den rätt färg i index.css. */}
       <div className="pills">
         <span className={`pill status-${issue.status}`}>{statusLabels[issue.status]}</span>
-        {issue.isRecurring && <span className="pill">↻ Återkommande</span>}
+        {/* US-3.1: märket säger också hur många gånger platsen har loggats, t.ex. "3 gånger".
+            Ett återkommande problem har alltid loggats minst två gånger, så ordet behöver ingen ental-form. */}
+        {issue.isRecurring && <span className="pill">↻ Återkommande: {issue.timesLogged} gånger</span>}
       </div>
+
+      {/* US-3.1, tredje kriteriet: vägen till de tidigare problemen. Länken öppnar arkivet med platsen som söktext.
+          Arkivet visar stängda problem. Ett tidigare problem som fortfarande är öppet finns i listan över öppna problem. */}
+      {issue.isRecurring && (
+        <p className="empty">
+          Samma plats och kategori har loggats {issue.timesLogged} gånger på 30 dagar.{' '}
+          <Link className="text-link" to={archiveSearchPath(issue.workplaceId, issue.location)}>
+            Se tidigare i arkivet
+          </Link>
+        </p>
+      )}
 
       <p className="description">{issue.description}</p>
 

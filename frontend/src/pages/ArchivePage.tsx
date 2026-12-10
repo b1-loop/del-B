@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link, Navigate, useParams } from 'react-router'
+import { Link, Navigate, useParams, useSearchParams } from 'react-router'
 import { ApiError } from '../api/client.ts'
 import { MAX_SEARCH_RESULTS, searchClosedIssues, statusLabels } from '../api/issues.ts'
 import type { ClosedIssue } from '../api/issues.ts'
@@ -43,12 +43,19 @@ type ViewState =
 function Archive({ workplaceId }: { workplaceId: number }) {
   const { state: auth, logout } = useAuth()
 
+  // useSearchParams läser det som står efter frågetecknet i adressen. Länken från ett återkommande problem
+  // skickar med platsen, t.ex. /arbetsplatser/1/arkiv?q=Hytt+7312 (US-3.1). Utan "q" börjar sökfältet tomt.
+  // Texten kortas till fältets längsta längd, så att en för lång adress inte ger ett fel från API:t.
+  const [searchParams] = useSearchParams()
+  const initialQuery = (searchParams.get('q') ?? '').trim().slice(0, MAX_QUERY_LENGTH)
+
   // Det som står i sökfältet just nu, medan användaren skriver.
-  const [text, setText] = useState('')
+  // Värdet inom parentes används bara första gången vyn ritas. Därefter äger useState värdet.
+  const [text, setText] = useState(initialQuery)
 
   // Det som det senast söktes på. Sökningen görs när användaren trycker på "Sök" eller Enter,
   // inte för varje bokstav, så att API:t inte får ett anrop per tangenttryck.
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(initialQuery)
 
   // Vald period. "Senaste året" är förvalt (KF-4).
   const [period, setPeriod] = useState<Period>('year')

@@ -230,6 +230,35 @@ textarea:focus {
   font-size: 0.8rem;
 }
 
+/* Ett kort som är en länk, t.ex. en arbetsplats i ruttansvarigs lista. En länk är blå och understruken
+   från början. Här får den kortets vanliga textfärg, och kanten till vänster får accentfärgen
+   i stället för den röda som betyder status Öppen. */
+.card.link {
+  color: inherit;
+  text-decoration: none;
+  border-left-color: var(--accent);
+}
+
+/* Kanten byter färg när man pekar på kortet eller når det med tangentbordet, så att det syns att det går att trycka på. */
+.card.link:hover,
+.card.link:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+
+/* Länken tillbaka, överst på en undersida. */
+.back {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+  align-self: flex-start;
+}
+
+.back:focus-visible {
+  outline: 2px solid var(--buoy);
+  outline-offset: 2px;
+}
+
 /* En rund märkning, t.ex. "Återkommande". currentColor betyder "samma färg som texten". */
 .pill {
   display: inline-block;

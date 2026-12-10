@@ -5,6 +5,7 @@ import { GuestOnly } from './auth/GuestOnly.tsx'
 import { RequireAuth } from './auth/RequireAuth.tsx'
 import { HomePage } from './pages/HomePage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
+import { WorkplacePage } from './pages/WorkplacePage.tsx'
 
 // App är appens yttersta komponent. Den ritar sidhuvudet, som är detsamma på alla sidor,
 // och bestämmer vilken vy som hör till vilken adress.
@@ -34,6 +35,8 @@ function App() {
         {/* Kräver inloggning. Nya skyddade vyer läggs till här. */}
         <Route element={<RequireAuth />}>
           <Route path="/" element={<HomePage />} />
+          {/* ":id" är en parameter: /arbetsplatser/2 ger sidan värdet 2. */}
+          <Route path="/arbetsplatser/:id" element={<WorkplacePage />} />
         </Route>
 
         {/* Alla andra adresser skickas till startsidan, som i sin tur skickar utloggade till inloggningen. */}

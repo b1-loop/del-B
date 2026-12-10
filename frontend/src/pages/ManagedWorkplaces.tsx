@@ -1,0 +1,105 @@
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router'
+import { ApiError } from '../api/client.ts'
+import { getManagedWorkplaces } from '../api/workplaces.ts'
+import type { WorkplaceSummary, WorkplaceType } from '../api/workplaces.ts'
+import { useAuth } from '../auth/AuthContext.ts'
+import { ErrorMessage } from '../components/ErrorMessage.tsx'
+import { Loading } from '../components/Loading.tsx'
+
+// Samma tre lägen som i OpenIssues: laddar, fel eller klar. Listan finns bara i läget "ready".
+type ViewState =
+  | { status: 'loading' }
+  | { status: 'error'; message: string }
+  | { status: 'ready'; workplaces: WorkplaceSummary[] }
+
+// Arbetsplatsens typ på svenska, för visning. API:t använder de engelska namnen.
+const typeLabels: Record<WorkplaceType, string> = {
+  Ship: 'Fartyg',
+  Terminal: 'Terminal',
+}
+
+// Startvyn för ruttansvarig: arbetsplatserna på mina rutter (US-5.2, andra kriteriet).
+// Ruttansvarig har ingen egen arbetsplats utan väljer en här och ser sedan dess öppna problem.
+// Vyn har inga knappar som ändrar något, eftersom ruttansvarig bara får läsa.
+export function ManagedWorkplaces() {
+  const { logout } = useAuth()
+  const [state, setState] = useState<ViewState>({ status: 'loading' })
+
+  // Ett tal som ökas när användaren trycker på "Försök igen". Det får useEffect nedan att köras om.
+  const [attempt, setAttempt] = useState(0)
+
+  // Hämtar listan när vyn visas, och igen när "attempt" ändras. Samma mönster som i OpenIssues.
+  useEffect(() => {
+    let cancelled = false
+
+    getManagedWorkplaces()
+      .then((workplaces) => {
+        if (!cancelled) setState({ status: 'ready', workplaces })
+      })
+      .catch((caught: unknown) => {
+        if (cancelled) return
+
+        if (caught instanceof ApiError && caught.status === 401) {
+          // Token har gått ut medan appen var öppen. Användaren loggas ut och kommer till inloggningen.
+          logout()
+          return
+        }
+
+        const message = caught instanceof ApiError ? caught.message : 'Något gick fel. Försök igen om en stund.'
+        setState({ status: 'error', message })
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [attempt, logout])
+
+  function retry() {
+    setState({ status: 'loading' })
+    setAttempt((current) => current + 1)
+  }
+
+  if (state.status === 'loading') {
+    return <Loading text="Hämtar arbetsplatser…" />
+  }
+
+  if (state.status === 'error') {
+    return <ErrorMessage message={state.message} onRetry={retry} />
+  }
+
+  const { workplaces } = state
+
+  return (
+    <>
+      <div className="sec">Mina arbetsplatser ({workplaces.length})</div>
+
+      {workplaces.length === 0 ? (
+        <p className="empty">Du är inte kopplad till någon rutt än.</p>
+      ) : (
+        <ul className="issue-list">
+          {workplaces.map((workplace) => (
+            <li key={workplace.id}>
+              {/* Link byter vy utan att ladda om sidan. Adressen blir t.ex. /arbetsplatser/2. */}
+              <Link className="card link" to={`/arbetsplatser/${workplace.id}`}>
+                <b>{workplace.name}</b>
+                <small>
+                  {typeLabels[workplace.type]} · {workplace.routeName}
+                </small>
+                <small>{describeCount(workplace.openIssueCount)}</small>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <p className="empty">Du ser alla arbetsplatser på dina rutter. Det är bara skiftledaren på plats som kan stänga ett problem.</p>
+    </>
+  )
+}
+
+// Antalet öppna problem som text, med rätt böjning: "Inga öppna problem", "1 öppet problem", "3 öppna problem".
+function describeCount(count: number): string {
+  if (count === 0) return 'Inga öppna problem'
+  return count === 1 ? '1 öppet problem' : `${count} öppna problem`
+}

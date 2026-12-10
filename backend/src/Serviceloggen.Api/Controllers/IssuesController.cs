@@ -36,6 +36,38 @@ public class IssuesController : ControllerBase
         return Ok(issue);
     }
 
+    // GET /api/issues/search?workplaceId=2&q=hytt 7312&from=2025-12-10
+    // Söker bland de stängda problemen på en arbetsplats, senast stängda först (US-3.3, KF-4).
+    // "q" är söktexten. Varje ord ska finnas i platsen eller i kategorins namn. Utan q visas allt i perioden.
+    // "from" är periodens början. Utan from finns ingen gräns bakåt.
+    // Svarar 200 med högst 50 träffar. En sökning utan träffar ger en tom lista, inte ett fel.
+    // Svarar 403 om användaren inte får se arbetsplatsen, och samma 403 om den inte finns eller inte angavs (MB-3).
+    // Svarar 400 om söktexten är för lång eller from inte är ett datum. Svarar 401 utan giltig token.
+    // [FromQuery] talar om att värdena hämtas ur adressens frågedel, alltså det som står efter frågetecknet.
+    // Metoden heter "search" i adressen, och kan inte förväxlas med "{id:int}" ovan, som kräver ett heltal.
+    [HttpGet("search")]
+    public async Task<IActionResult> Search([FromQuery] int workplaceId, [FromQuery] string? q, [FromQuery] DateTime? from)
+    {
+        var hits = await _issueService.SearchClosedIssuesAsync(User.ToCurrentUser(), workplaceId, q, ToUtc(from));
+
+        return Ok(hits);
+    }
+
+    // Gör om ett datum ur adressen till en tid som uttryckligen är i UTC, vilket PostgreSQL kräver.
+    // Ett datum utan tidszon, som "2025-12-10", saknar uppgift om vilken klocka det gäller (Kind är Unspecified).
+    // Det tolkas som UTC, eftersom API:t räknar all tid i UTC. Ett datum med tidszon räknas om till UTC.
+    private static DateTime? ToUtc(DateTime? value)
+    {
+        if (value is null)
+        {
+            return null;
+        }
+
+        return value.Value.Kind == DateTimeKind.Unspecified
+            ? DateTime.SpecifyKind(value.Value, DateTimeKind.Utc)
+            : value.Value.ToUniversalTime();
+    }
+
     // POST /api/issues/{id}/comments
     // Lägger till en kommentar i problemets historik (US-1.5).
     // Svarar 204 när kommentaren är sparad. 204 betyder "det gick bra, och det finns inget att skicka tillbaka":

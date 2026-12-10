@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Serviceloggen.Api.Auth;
+using Serviceloggen.Api.Contracts;
 using Serviceloggen.Application.Issues;
 using Serviceloggen.Application.Workplaces;
 
@@ -53,5 +54,28 @@ public class WorkplacesController : ControllerBase
 
         // 200 med listan som JSON. En arbetsplats utan öppna problem ger en tom lista, inte ett fel.
         return Ok(issues);
+    }
+
+    // POST /api/workplaces/{id}/issues
+    // Loggar ett nytt problem på arbetsplatsen (US-1.1, US-1.7).
+    // Svarar 201 med det nya problemets id, och med adressen till problemet i svarshuvudet Location.
+    // Svarar 400 med felen per fält om kategori, plats eller beskrivning saknas, 403 om användaren inte får
+    // logga på arbetsplatsen (MB-3, US-5.2) och 401 utan giltig token.
+    // ASP.NET läser anropets JSON och fyller i "request". Fält i JSON som klassen inte har, t.ex. ett påhittat
+    // "createdById", slängs bort: det finns ingenstans att lägga dem.
+    [HttpPost("{id:int}/issues")]
+    public async Task<IActionResult> LogIssue(int id, LogIssueRequest request)
+    {
+        // Controllern skickar med tre saker som anropet inte får bestämma själv:
+        // vem som loggar (ur token), var (ur adressen, kontrolleras mot token i IssueService) och när (serverns klocka).
+        var issueId = await _issueService.LogIssueAsync(User.ToCurrentUser(), id, request, DateTime.UtcNow);
+
+        // CreatedAtAction svarar 201 och räknar ut adressen till GET /api/issues/{id} åt oss,
+        // så att den inte står hårdkodad här och blir fel om den adressen ändras.
+        return CreatedAtAction(
+            actionName: nameof(IssuesController.GetIssue),
+            controllerName: "Issues",
+            routeValues: new { id = issueId },
+            value: new IssueCreatedResponse(issueId));
     }
 }

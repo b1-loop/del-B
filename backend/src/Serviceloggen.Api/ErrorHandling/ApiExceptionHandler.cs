@@ -1,3 +1,5 @@
+using System.Text.Json;
+using FluentValidation;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Serviceloggen.Application.Exceptions;
@@ -25,6 +27,12 @@ public class ApiExceptionHandler : IExceptionHandler
     // Anropas av ASP.NET Core när ett undantag har kastats. Svaret "true" betyder "jag har tagit hand om det".
     public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
+        // Valideringsfel får ett eget svar, eftersom de har en lista av fel och inte bara en text.
+        if (exception is ValidationException validationException)
+        {
+            return await WriteValidationProblemAsync(httpContext, validationException);
+        }
+
         // Väljer statuskod, rubrik och text efter vilken sorts fel det är.
         // De två första är fel som vi själva har kastat med en text som är skriven för användaren.
         var (status, title, detail) = exception switch
@@ -54,6 +62,32 @@ public class ApiExceptionHandler : IExceptionHandler
         {
             HttpContext = httpContext,
             ProblemDetails = new ProblemDetails { Status = status, Title = title, Detail = detail }
+        });
+    }
+
+    // Svarar 400 när det som skickades in inte gick igenom valideringen (US-1.1, andra kriteriet).
+    // Svaret är ett ValidationProblemDetails: ett vanligt ProblemDetails med ett extra fält, "errors",
+    // där varje fält i formuläret har sin lista av felmeddelanden. Då kan appen visa felet vid rätt fält.
+    private async ValueTask<bool> WriteValidationProblemAsync(HttpContext httpContext, ValidationException exception)
+    {
+        // Grupperar felen per fält: { "location": ["Plats måste anges."], "description": [...] }.
+        // Fältnamnen görs om till liten begynnelsebokstav ("Location" blir "location"),
+        // så att de stavas som i den JSON som appen skickade.
+        var errors = exception.Errors
+            .GroupBy(failure => JsonNamingPolicy.CamelCase.ConvertName(failure.PropertyName))
+            .ToDictionary(group => group.Key, group => group.Select(failure => failure.ErrorMessage).ToArray());
+
+        httpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
+
+        return await _problemDetails.TryWriteAsync(new ProblemDetailsContext
+        {
+            HttpContext = httpContext,
+            ProblemDetails = new ValidationProblemDetails(errors)
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "Formuläret är inte komplett",
+                Detail = "Rätta fälten och försök igen."
+            }
         });
     }
 }

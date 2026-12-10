@@ -159,6 +159,32 @@ textarea:focus {
   color: var(--accent-fg);
 }
 
+/* En länk som ser ut som en knapp, t.ex. "+ Logga problem". En länk är från början en rad text
+   med understrykning. Här blir den ett block med centrerad text, som en vanlig knapp. */
+a.btn {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+}
+
+/* Ett formulär inne i en vy: samma luft mellan delarna som i .screen. */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Fältet får en röd kant när API:t har underkänt det. */
+[aria-invalid='true'] {
+  border-color: var(--red);
+}
+
+/* Felet under ett fält, t.ex. "Plats måste anges." */
+.field-error {
+  color: var(--red);
+  font-weight: 500;
+}
+
 .btn.ghost {
   background: transparent;
   color: var(--accent);

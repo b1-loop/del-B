@@ -6,7 +6,8 @@ import type { OpenIssue, WorkplaceOverview } from '../api/workplaces.ts'
 import { useAuth } from '../auth/AuthContext.ts'
 import { ErrorMessage } from '../components/ErrorMessage.tsx'
 import { Loading } from '../components/Loading.tsx'
-import { formatDate, formatTime, formatWhen } from '../utils/time.ts'
+import { formatDate, formatWhen } from '../utils/time.ts'
+import { describeWorkplace } from '../utils/workplace.ts'
 
 // De tre lägen som vyn kan vara i. Bara ett gäller åt gången, så vyn kan aldrig visa
 // en gammal lista och ett felmeddelande samtidigt. Listan finns bara i läget "ready".
@@ -109,18 +110,6 @@ export function OpenIssues({ workplaceId }: { workplaceId: number }) {
       </p>
     </>
   )
-}
-
-// Raden under arbetsplatsens namn. För ett fartyg: rutten och om det är ute eller i hamn.
-// För en terminal: bara rutten, eftersom en terminal inte har några avgångar (US-1.7).
-function describeWorkplace(workplace: WorkplaceOverview): string {
-  if (workplace.type === 'Terminal') {
-    return workplace.routeName
-  }
-
-  return workplace.ongoingDeparture
-    ? `${workplace.routeName} · avgick ${formatTime(workplace.ongoingDeparture.departsAt)}`
-    : `${workplace.routeName} · i hamn`
 }
 
 // Ett kort i listan: plats och kategori, när och av vem problemet loggades,

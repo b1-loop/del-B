@@ -1,9 +1,13 @@
+using FluentValidation;
 using Serviceloggen.Application.Abstractions;
 using Serviceloggen.Application.Auth;
+using Serviceloggen.Application.Categories;
 using Serviceloggen.Application.Exceptions;
 using Serviceloggen.Application.Issues;
 using Serviceloggen.Application.Workplaces;
+using Serviceloggen.Domain.Entities;
 using Serviceloggen.Domain.Enums;
+using Serviceloggen.Domain.Exceptions;
 
 namespace Serviceloggen.UnitTests.Application.Issues;
 
@@ -21,6 +25,7 @@ public class IssueServiceTests
 
     private readonly FakeIssueRepository _issues = new();
     private readonly FakeWorkplaceRepository _workplaces = new();
+    private readonly FakeCategoryRepository _categories = new();
     private readonly IssueService _service;
 
     // xUnit skapar en ny instans av testklassen för varje test, så varje test börjar med
@@ -31,7 +36,8 @@ public class IssueServiceTests
         _issues.Add(TerminalId, new OpenIssueItem(20, "Incheckning fil 3", "Skyltning", "Omar", DateTime.UtcNow, IsRecurring: false));
         // Den riktiga behörighetsregeln (WorkplaceAccess) används, med en fake bara för databasen under den.
         // Testerna här bevisar därför regeln och att IssueService verkligen frågar den.
-        _service = new IssueService(_issues, new WorkplaceAccess(_workplaces));
+        // Validatorn är också den riktiga. Den har inga beroenden och behöver ingen fake.
+        _service = new IssueService(_issues, new WorkplaceAccess(_workplaces), _workplaces, _categories, new LogIssueRequestValidator());
     }
 
     // US-1.4 och US-5.2: personal och skiftledare får listan för sin egen arbetsplats.
@@ -300,6 +306,196 @@ public class IssueServiceTests
         Assert.Equal((TerminalId, 31), Assert.Single(_workplaces.RouteChecks));
     }
 
+    // ---- LogIssueAsync: logga ett nytt problem (US-1.1, US-1.7, MB-3) ----
+
+    // Påhittade id-nummer: kategorin Hytt, och avgången som pågår på fartyget.
+    private const int CabinCategoryId = 1;
+    private const int OngoingDepartureId = 500;
+
+    // En fast tid, så att testerna kan kontrollera exakt vilken tid som sparades.
+    private static readonly DateTime Now = new(2026, 12, 10, 18, 10, 0, DateTimeKind.Utc);
+
+    // Ett komplett anrop, som i första kriteriet i US-1.1.
+    private static readonly LogIssueRequest ValidRequest = new(CabinCategoryId, "Hytt 7312", "Låset går inte att låsa.");
+
+    // Hjälpmetod: lägger in fartyget med en pågående avgång och terminalen utan.
+    private void AddShipAtSeaAndTerminal()
+    {
+        var departure = new OngoingDeparture(OngoingDepartureId, Now.AddHours(-1), Now.AddHours(13));
+        _workplaces.AddOverview(new WorkplaceOverview(ShipId, "M/S Nordvåg", WorkplaceType.Ship, "Göteborg–Kiel", departure));
+        _workplaces.AddOverview(new WorkplaceOverview(TerminalId, "Terminal Göteborg", WorkplaceType.Terminal, "Göteborg–Kiel", OngoingDeparture: null));
+    }
+
+    // US-1.1, första kriteriet: problemet sparas med status Öppen, fartyget, den pågående avgången, tiden och den som loggade.
+    [Theory]
+    [InlineData(UserRole.Staff)]
+    [InlineData(UserRole.ShiftLeader)]
+    public async Task LogIssue_OnOwnShipAtSea_SavesOpenIssueWithDepartureTimeAndUser(UserRole role)
+    {
+        AddShipAtSeaAndTerminal();
+        var user = new CurrentUser(Id: 7, role, WorkplaceId: ShipId);
+
+        await _service.LogIssueAsync(user, ShipId, ValidRequest, Now);
+
+        var saved = Assert.Single(_issues.Added);
+        Assert.Equal(IssueStatus.Open, saved.Status);
+        Assert.Equal(ShipId, saved.WorkplaceId);
+        Assert.Equal(OngoingDepartureId, saved.DepartureId);
+        Assert.Equal(CabinCategoryId, saved.CategoryId);
+        Assert.Equal("Hytt 7312", saved.Location);
+        Assert.Equal("Låset går inte att låsa.", saved.Description);
+        Assert.Equal(Now, saved.CreatedAt);
+        Assert.Equal(7, saved.CreatedById);
+
+        // Så: historiken börjar med "Skapad", gjord av samma person vid samma tid.
+        var created = Assert.Single(saved.Events);
+        Assert.Equal(IssueEventType.Created, created.Type);
+        Assert.Equal(7, created.UserId);
+        Assert.Equal(Now, created.At);
+
+        // Så: den pågående avgången slogs upp med samma tid som problemet fick.
+        Assert.Equal((ShipId, Now), Assert.Single(_workplaces.OverviewRequests));
+    }
+
+    // US-1.7, första kriteriet: ett problem i terminalen kopplas till terminalen och inte till någon avgång.
+    [Fact]
+    public async Task LogIssue_InTerminal_SavesIssueWithoutDeparture()
+    {
+        AddShipAtSeaAndTerminal();
+        var omar = new CurrentUser(Id: 8, UserRole.Staff, WorkplaceId: TerminalId);
+
+        await _service.LogIssueAsync(omar, TerminalId, new LogIssueRequest(CabinCategoryId, "Incheckning fil 3", "Skylten är felvänd."), Now);
+
+        var saved = Assert.Single(_issues.Added);
+        Assert.Equal(TerminalId, saved.WorkplaceId);
+        Assert.Null(saved.DepartureId);
+    }
+
+    // Ett fartyg som ligger i hamn har ingen pågående avgång. Problemet sparas ändå, på fartyget.
+    [Fact]
+    public async Task LogIssue_OnShipInPort_SavesIssueWithoutDeparture()
+    {
+        _workplaces.AddOverview(new WorkplaceOverview(ShipId, "M/S Nordvåg", WorkplaceType.Ship, "Göteborg–Kiel", OngoingDeparture: null));
+        var ida = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
+
+        await _service.LogIssueAsync(ida, ShipId, ValidRequest, Now);
+
+        var saved = Assert.Single(_issues.Added);
+        Assert.Equal(ShipId, saved.WorkplaceId);
+        Assert.Null(saved.DepartureId);
+    }
+
+    // MB-3, andra kriteriet: den som arbetar på fartyget försöker logga i terminalen. Det nekas och inget sparas.
+    [Theory]
+    [InlineData(UserRole.Staff)]
+    [InlineData(UserRole.ShiftLeader)]
+    public async Task LogIssue_OnOtherWorkplace_ThrowsAndSavesNothing(UserRole role)
+    {
+        AddShipAtSeaAndTerminal();
+        var user = new CurrentUser(Id: 7, role, WorkplaceId: ShipId);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.LogIssueAsync(user, TerminalId, ValidRequest, Now));
+
+        Assert.Empty(_issues.Added);
+    }
+
+    // US-5.2, andra kriteriet: ruttansvarig ser arbetsplatserna på sin rutt men kan inte ändra något.
+    [Fact]
+    public async Task LogIssue_RouteManagerOnOwnRoute_ThrowsAndSavesNothing()
+    {
+        AddShipAtSeaAndTerminal();
+        _workplaces.AddManagedWorkplace(workplaceId: ShipId, userId: SaraId);
+        var sara = new CurrentUser(SaraId, UserRole.RouteManager, WorkplaceId: null);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.LogIssueAsync(sara, ShipId, ValidRequest, Now));
+
+        Assert.Empty(_issues.Added);
+    }
+
+    // Behörighetsmatrisen: admin loggar inga problem.
+    [Fact]
+    public async Task LogIssue_Admin_ThrowsAndSavesNothing()
+    {
+        AddShipAtSeaAndTerminal();
+        var admin = new CurrentUser(Id: 9, UserRole.Admin, WorkplaceId: null);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.LogIssueAsync(admin, ShipId, ValidRequest, Now));
+
+        Assert.Empty(_issues.Added);
+    }
+
+    // Behörigheten avgörs före valideringen: den som inte får logga får veta det, inte vilka fält som saknas.
+    [Fact]
+    public async Task LogIssue_RouteManagerWithEmptyRequest_GetsForbiddenAndNotValidationErrors()
+    {
+        AddShipAtSeaAndTerminal();
+        var sara = new CurrentUser(SaraId, UserRole.RouteManager, WorkplaceId: null);
+        var empty = new LogIssueRequest(CategoryId: null, Location: null, Description: null);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.LogIssueAsync(sara, ShipId, empty, Now));
+    }
+
+    // US-1.1, andra kriteriet: saknas kategori, plats och beskrivning sparas inget, och felet säger alla tre.
+    [Fact]
+    public async Task LogIssue_EmptyRequest_ThrowsWithAllThreeFieldsAndSavesNothing()
+    {
+        AddShipAtSeaAndTerminal();
+        var ida = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
+        var empty = new LogIssueRequest(CategoryId: null, Location: " ", Description: "");
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() => _service.LogIssueAsync(ida, ShipId, empty, Now));
+
+        var fields = error.Errors.Select(failure => failure.PropertyName).ToList();
+        Assert.Equal(new[] { "CategoryId", "Location", "Description" }, fields);
+        Assert.Empty(_issues.Added);
+
+        // Så: ingen fråga ställdes om avgången. Valideringen stoppade anropet före det.
+        Assert.Empty(_workplaces.OverviewRequests);
+    }
+
+    // Ett kategori-id som inte finns ger ett begripligt fel, och inget sparas.
+    [Fact]
+    public async Task LogIssue_CategoryThatDoesNotExist_ThrowsAndSavesNothing()
+    {
+        AddShipAtSeaAndTerminal();
+        var ida = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
+        var request = ValidRequest with { CategoryId = 999 };
+
+        var error = await Assert.ThrowsAsync<DomainException>(() => _service.LogIssueAsync(ida, ShipId, request, Now));
+
+        Assert.Contains("kategori", error.Message);
+        Assert.Empty(_issues.Added);
+    }
+
+    // Platsen och beskrivningen sparas utan mellanslag i kanterna. Det gör Issue, inte tjänsten.
+    [Fact]
+    public async Task LogIssue_TextsWithSurroundingSpaces_AreSavedTrimmed()
+    {
+        AddShipAtSeaAndTerminal();
+        var ida = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
+
+        await _service.LogIssueAsync(ida, ShipId, new LogIssueRequest(CabinCategoryId, "  Hytt 7312 ", " Låset kärvar.  "), Now);
+
+        var saved = Assert.Single(_issues.Added);
+        Assert.Equal("Hytt 7312", saved.Location);
+        Assert.Equal("Låset kärvar.", saved.Description);
+    }
+
+    // Låtsasversion av ICategoryRepository med en enda kategori, Hytt.
+    private class FakeCategoryRepository : ICategoryRepository
+    {
+        public Task<IReadOnlyList<CategoryItem>> GetAllAsync()
+        {
+            IReadOnlyList<CategoryItem> list = new List<CategoryItem> { new(CabinCategoryId, "Hytt") };
+            return Task.FromResult(list);
+        }
+
+        public Task<bool> ExistsAsync(int categoryId)
+        {
+            return Task.FromResult(categoryId == CabinCategoryId);
+        }
+    }
+
     // Låtsasversion av IWorkplaceRepository. Den håller reda på vilka arbetsplatser som ligger på
     // en rutt som en viss användare ansvarar för, och skriver upp varje fråga om det.
     private class FakeWorkplaceRepository : IWorkplaceRepository
@@ -320,10 +516,21 @@ public class IssueServiceTests
             return Task.FromResult(_managed.Contains((workplaceId, userId)));
         }
 
-        // IssueService använder inte den här metoden. Anropas den ändå är det ett fel i testet.
+        // Arbetsplatser som testerna har lagt in, med sin pågående avgång om de har någon.
+        private readonly Dictionary<int, WorkplaceOverview> _overviews = new();
+
+        // Varje uppslag av en arbetsplats skrivs upp här, med tiden som skickades in.
+        public List<(int WorkplaceId, DateTime UtcNow)> OverviewRequests { get; } = new();
+
+        public void AddOverview(WorkplaceOverview overview)
+        {
+            _overviews[overview.Id] = overview;
+        }
+
         public Task<WorkplaceOverview?> GetOverviewAsync(int workplaceId, DateTime utcNow)
         {
-            throw new NotSupportedException("Används inte av IssueService.");
+            OverviewRequests.Add((workplaceId, utcNow));
+            return Task.FromResult(_overviews.GetValueOrDefault(workplaceId));
         }
 
         public Task<IReadOnlyList<WorkplaceSummary>> GetManagedByAsync(int userId)
@@ -380,6 +587,15 @@ public class IssueServiceTests
 
             // Finns inget problem med det id:t blir svaret null, precis som i det riktiga repositoryt.
             return Task.FromResult(_details.GetValueOrDefault(issueId));
+        }
+
+        // Problem som har sparats genom AddAsync, så att ett test kan se vad som sparades, eller att inget sparades.
+        public List<Issue> Added { get; } = new();
+
+        public Task AddAsync(Issue issue)
+        {
+            Added.Add(issue);
+            return Task.CompletedTask;
         }
     }
 }

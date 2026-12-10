@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Serviceloggen.Application.Abstractions;
 using Serviceloggen.Application.Issues;
+using Serviceloggen.Domain.Entities;
 using Serviceloggen.Domain.Enums;
 
 namespace Serviceloggen.Infrastructure.Persistence.Repositories;
@@ -111,5 +112,17 @@ public class IssueRepository : IIssueRepository
             head.CreatedByName,
             head.CreatedAt,
             history);
+    }
+
+    // Sparar ett nytt problem (US-1.1).
+    public async Task AddAsync(Issue issue)
+    {
+        // Add lägger bara problemet i kön av ändringar. Ingenting har skickats till databasen än.
+        // Händelsen "Skapad" i problemets historik följer med av sig själv, eftersom den hänger på problemet.
+        _db.Issues.Add(issue);
+
+        // Här skickas ändringarna, i en transaktion: problemet och dess historikrad sparas båda eller ingen.
+        // Efteråt har EF Core fyllt i issue.Id med numret som databasen delade ut.
+        await _db.SaveChangesAsync();
     }
 }

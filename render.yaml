@@ -37,8 +37,10 @@ services:
     # Adressen Render anropar för att se om tjänsten lever. Den kräver ingen inloggning.
     # Svarar den inte räknas driftsättningen som misslyckad, och den förra versionen får ligga kvar.
     healthCheckPath: /api/health
-    # En ny driftsättning startar när något pushas till grenen. Ändras till "off" när GitHub Actions tar över (CD, issue 37).
-    autoDeployTrigger: commit
+    # Render driftsätter inte på egen hand. Det är GitHub Actions som startar driftsättningen,
+    # efter att testerna har gått igenom på main (jobbet "Driftsätt hos Render" i .github/workflows/ci.yml).
+    # Citattecknen behövs: utan dem läser YAML ordet off som "falskt" och inte som texten "off".
+    autoDeployTrigger: 'off'
     envVars:
       # Porten som API:t lyssnar på i containern (EXPOSE 8080 i Dockerfile). Render skickar trafiken dit.
       - key: PORT
@@ -69,7 +71,8 @@ services:
     dockerContext: .
     # Startsidan. Svarar nginx på den är tjänsten uppe.
     healthCheckPath: /
-    autoDeployTrigger: commit
+    # Samma som för API:t: driftsättningen startas av GitHub Actions.
+    autoDeployTrigger: 'off'
     envVars:
       # Porten som nginx lyssnar på i containern (EXPOSE 80 i Dockerfile).
       - key: PORT

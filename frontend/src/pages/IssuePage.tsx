@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
 import { ApiError } from '../api/client.ts'
-import { addComment, getIssue, statusLabels } from '../api/issues.ts'
-import type { IssueDetails, IssueHistoryItem } from '../api/issues.ts'
+import { addComment, closeIssue, getIssue, statusLabels } from '../api/issues.ts'
+import type { ClosingStatus, IssueDetails, IssueHistoryItem } from '../api/issues.ts'
 import { useAuth } from '../auth/AuthContext.ts'
 import { ErrorMessage } from '../components/ErrorMessage.tsx'
 import { Loading } from '../components/Loading.tsx'
@@ -19,7 +19,7 @@ type ViewState =
 // Sidan på adressen /problem/:id. Den visar ett problem med beskrivning och historik (wireframe V4).
 // Vem som helst som är inloggad kan skriva vilken siffra som helst i adressen. Det är inget problem:
 // API:t svarar 403 för ett problem användaren inte får se, och då visas bara felmeddelandet (MB-3).
-// Under historiken finns ett fält för att kommentera (US-1.5). Knapparna för att stänga kommer med US-1.6.
+// Under historiken finns ett fält för att kommentera (US-1.5) och, för skiftledaren, knapparna för att stänga (US-1.6).
 export function IssuePage() {
   // useParams läser parametrarna i adressen. Värdet är alltid text, eller saknas.
   const { id } = useParams()
@@ -76,7 +76,8 @@ function IssueView({ issueId }: { issueId: number }) {
     setAttempt((current) => current + 1)
   }
 
-  // Hämtar problemet igen efter att en kommentar har sparats, så att den nya raden syns i historiken.
+  // Hämtar problemet igen efter att det har kommenterats eller stängts, så att den nya raden syns i historiken.
+  // Används också när API:t svarar att någon annan har ändrat problemet (409): då visas det senaste läget.
   // Till skillnad från retry() byts vyn inte till "Hämtar…": det gamla innehållet står kvar tills det nya har kommit.
   function reload() {
     setAttempt((current) => current + 1)
@@ -91,6 +92,10 @@ function IssueView({ issueId }: { issueId: number }) {
     (auth.user.role === 'Staff' || auth.user.role === 'ShiftLeader') &&
     auth.user.workplaceId === state.issue.workplaceId &&
     state.issue.status === 'Open'
+
+  // Ska knapparna för att stänga visas? Bara för skiftledaren (KF-1). Personalen ser dem aldrig (MB-1, andra punkten).
+  // Även här är det API:t som avgör: personal som skickar anropet ändå får 403.
+  const canClose = canComment && auth.user.role === 'ShiftLeader'
 
   // Vart "Tillbaka" leder. Personal och skiftledare har listan på startsidan.
   // Ruttansvarig kom från en arbetsplats lista och ska tillbaka dit. Vilken arbetsplats det var
@@ -112,7 +117,12 @@ function IssueView({ issueId }: { issueId: number }) {
 
       {state.status === 'ready' && <IssueContent issue={state.issue} />}
 
-      {canComment && <CommentForm issueId={issueId} onSaved={reload} />}
+      {canComment && <IssueActions issue={state.issue} canClose={canClose} onChanged={reload} />}
+
+      {/* Ett stängt problem går inte att ändra, men det finns kvar (KF-4). Texten är den från prototypen. */}
+      {state.status === 'ready' && state.issue.status !== 'Open' && (
+        <p className="empty">Stängt och arkiverat. Inget raderas.</p>
+      )}
     </main>
   )
 }
@@ -171,56 +181,86 @@ function describeEvent(item: IssueHistoryItem): string {
   return `${item.userName}: ${item.comment ?? ''}`
 }
 
-// Formuläret för att kommentera ett problem (US-1.5), t.ex. "tekniker kallad".
-// "onSaved" är en funktion som vyn ovanför skickar in. Den anropas när kommentaren är sparad,
-// och vyn hämtar då problemet igen så att kommentaren syns i historiken.
-function CommentForm({ issueId, onSaved }: { issueId: number; onSaved: () => void }) {
+// Det som går att göra med ett öppet problem: kommentera (US-1.5) och, för skiftledaren, stänga (US-1.6).
+// Ett och samma textfält används för båda, som i wireframe V4: texten blir en kommentar eller
+// svaret på "Vad gjordes?", beroende på vilken knapp som trycks.
+// "onChanged" är en funktion som vyn ovanför skickar in. Den anropas när något har sparats, eller när API:t
+// säger att problemet har ändrats, och vyn hämtar då problemet igen.
+function IssueActions({
+  issue,
+  canClose,
+  onChanged,
+}: {
+  issue: IssueDetails
+  canClose: boolean
+  onChanged: () => void
+}) {
   const { logout } = useAuth()
 
   // Det användaren har skrivit i fältet.
   const [text, setText] = useState('')
 
-  // Sant medan anropet pågår. Då är fältet och knappen avstängda, så att samma kommentar inte skickas två gånger.
+  // Sant medan ett anrop pågår. Då är fältet och knapparna avstängda, så att inget skickas två gånger.
   const [isSaving, setIsSaving] = useState(false)
 
-  // Felet från API:t, t.ex. "Kommentar måste anges.", eller null när det inte finns något fel.
+  // Felet från API:t, t.ex. "Skriv vad som gjordes innan problemet stängs.", eller null när det inte finns något fel.
   const [error, setError] = useState<string | null>(null)
 
-  async function handleSubmit(event: FormEvent) {
-    // Hindrar webbläsaren från att ladda om sidan, som den annars gör när ett formulär skickas.
-    event.preventDefault()
+  // Kör ett anrop som ändrar problemet. Kommentera och stänga gör samma sak före och efter själva anropet,
+  // så det gemensamma står här. "action" är anropet som ska göras.
+  async function save(action: () => Promise<void>) {
     setIsSaving(true)
     setError(null)
 
     try {
-      // Texten skickas som den är. Det är API:t som avgör om den duger, även om den är tom (beslut 39).
-      await addComment(issueId, text)
+      await action()
 
       // Sparat: fältet töms och vyn hämtar problemet igen.
       setText('')
-      onSaved()
+      onChanged()
     } catch (caught: unknown) {
       if (caught instanceof ApiError && caught.status === 401) {
         logout()
         return
       }
 
+      // 409 betyder att någon annan har ändrat problemet under tiden (US-1.6, fjärde kriteriet).
+      // Vyn hämtar då problemet igen, så att det senaste läget syns ovanför. Texten i fältet ligger kvar,
+      // och nästa försök skickar med den nya versionen.
+      if (caught instanceof ApiError && caught.status === 409) {
+        onChanged()
+      }
+
       // Det användaren har skrivit ligger kvar i fältet, så att inget behöver skrivas om.
       setError(caught instanceof ApiError ? caught.message : 'Något gick fel. Försök igen om en stund.')
     } finally {
-      // "finally" körs oavsett om det gick bra eller inte, så knappen blir alltid tryckbar igen.
+      // "finally" körs oavsett om det gick bra eller inte, så knapparna blir alltid tryckbara igen.
       setIsSaving(false)
     }
   }
 
+  // Formuläret skickas när användaren trycker på "Lägg till kommentar".
+  function handleComment(event: FormEvent) {
+    // Hindrar webbläsaren från att ladda om sidan, som den annars gör när ett formulär skickas.
+    event.preventDefault()
+
+    // Texten skickas som den är. Det är API:t som avgör om den duger, även om den är tom (beslut 39).
+    void save(() => addComment(issue.id, text))
+  }
+
+  // Stänger problemet med den status som knappen står för. Versionen är den som visas på sidan just nu.
+  function handleClose(status: ClosingStatus) {
+    void save(() => closeIssue(issue.id, status, text, issue.version))
+  }
+
   return (
-    <form className="form comment-form" onSubmit={handleSubmit} noValidate>
+    <form className="form comment-form" onSubmit={handleComment} noValidate>
       <label>
-        Kommentar
+        {canClose ? 'Kommentar, eller vad som gjordes (krävs för att stänga)' : 'Kommentar'}
         <textarea
           value={text}
           onChange={(event) => setText(event.target.value)}
-          placeholder="Vad har gjorts hittills?"
+          placeholder={canClose ? 't.ex. Bytte låscylinder' : 't.ex. Tekniker kallad'}
           rows={3}
           maxLength={1000}
           disabled={isSaving}
@@ -234,9 +274,29 @@ function CommentForm({ issueId, onSaved }: { issueId: number; onSaved: () => voi
         </div>
       )}
 
-      <button className="btn" type="submit" disabled={isSaving}>
-        {isSaving ? 'Sparar…' : 'Spara kommentar'}
+      {/* type="submit" gör att knappen skickar formuläret, alltså anropar handleComment. */}
+      <button className="btn ghost" type="submit" disabled={isSaving}>
+        {isSaving ? 'Sparar…' : 'Lägg till kommentar'}
       </button>
+
+      {/* Knapparna för att stänga finns bara för skiftledaren. type="button" gör att de inte skickar formuläret. */}
+      {canClose ? (
+        <>
+          <button className="btn" type="button" disabled={isSaving} onClick={() => handleClose('Resolved')}>
+            {statusLabels.Resolved}
+          </button>
+          <button
+            className="btn ghost"
+            type="button"
+            disabled={isSaving}
+            onClick={() => handleClose('CannotBeResolvedOnBoard')}
+          >
+            {statusLabels.CannotBeResolvedOnBoard}
+          </button>
+        </>
+      ) : (
+        <p className="empty">Bara skiftledaren kan stänga ett problem.</p>
+      )}
     </form>
   )
 }

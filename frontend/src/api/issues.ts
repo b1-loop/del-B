@@ -35,8 +35,15 @@ export type IssueDetails = {
   createdByName: string
   // När problemet loggades, som text i UTC.
   createdAt: string
+  // Problemets versionsnummer. Det ökas vid varje kommentar och när problemet stängs.
+  // Den som stänger skickar tillbaka numret, så att API:t kan se om någon annan har ändrat problemet under tiden.
+  version: number
   history: IssueHistoryItem[]
 }
+
+// De två sätten att stänga ett problem. "Open" är inte med: ett problem kan inte stängas som öppet.
+// Exclude tar bort ett värde ur en typ, så listan följer med om IssueStatus ändras.
+export type ClosingStatus = Exclude<IssueStatus, 'Open'>
 
 // Statusen på svenska, för visning. Record<IssueStatus, string> betyder "en text för varje status",
 // så TypeScript säger ifrån om en status läggs till utan att få en text här.
@@ -74,6 +81,14 @@ export function logIssue(workplaceId: number, issue: NewIssue): Promise<IssueCre
 // inte får kommentera problemet (MB-3). Svaret har inget innehåll (204), därför Promise<void>.
 export function addComment(issueId: number, comment: string): Promise<void> {
   return api<void>(`/issues/${issueId}/comments`, { method: 'POST', body: { comment } })
+}
+
+// Stänger ett problem som Åtgärdad eller Kan inte åtgärdas ombord (US-1.6).
+// "version" är versionen av problemet som användaren tittade på.
+// Ger 400 (ett ApiError) om kommentaren saknas, 403 om användaren inte är skiftledare på problemets
+// arbetsplats (MB-1), och 409 om någon annan har ändrat problemet sedan det hämtades.
+export function closeIssue(issueId: number, status: ClosingStatus, comment: string, version: number): Promise<void> {
+  return api<void>(`/issues/${issueId}/close`, { method: 'POST', body: { status, comment, version } })
 }
 
 // Hämtar ett problem med sin historik.

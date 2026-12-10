@@ -1,0 +1,234 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using Serviceloggen.Application.Abstractions;
+using Serviceloggen.Domain.Entities;
+using Serviceloggen.Domain.Enums;
+using Serviceloggen.Infrastructure.Persistence;
+
+namespace Serviceloggen.IntegrationTests;
+
+// Samlar beviset för MB-2: någon försöker radera ett problem för att dölja att det har hänt (KF-4).
+// 1. DELETE /api/issues/{id} nekas för alla roller, eftersom det inte finns någon sådan endpoint, och problemet finns kvar.
+// 2. Historiken på ett stängt problem går inte att ändra. Den går bara att lägga till i, och bara medan problemet är öppet.
+//
+// Klassen har en egen rutt, "Testrutt Arkiv", med fartyget "M/S Testarkiv" och två konton:
+// 7901 (personal) och 7902 (skiftledare). Varje test loggar ett eget problem där.
+[Collection(ApiCollection.Name)]
+public class NothingIsDeletedTests : IAsyncLifetime
+{
+    private const string TestStaffNumber = "7901";
+    private const string TestShiftLeaderNumber = "7902";
+
+    private readonly ApiFactory _factory;
+    private int _shipId;
+
+    public NothingIsDeletedTests(ApiFactory factory)
+    {
+        _factory = factory;
+    }
+
+    // Skapar testets rutt, fartyg och två konton om de inte redan finns.
+    public async Task InitializeAsync()
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var existingStaff = await db.Users.SingleOrDefaultAsync(user => user.EmployeeNumber == TestStaffNumber);
+        if (existingStaff is not null)
+        {
+            _shipId = existingStaff.WorkplaceId!.Value;
+            return;
+        }
+
+        var route = new Route("Testrutt Arkiv");
+        db.Routes.Add(route);
+        await db.SaveChangesAsync();
+
+        var ship = new Workplace(route.Id, WorkplaceType.Ship, "M/S Testarkiv");
+        db.Workplaces.Add(ship);
+        await db.SaveChangesAsync();
+
+        var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
+        var passwordHash = hasher.Hash(ApiFactory.TestPassword);
+        db.Users.AddRange(
+            new User(TestStaffNumber, "Testpersonal Arkiv", UserRole.Staff, ship.Id, passwordHash),
+            new User(TestShiftLeaderNumber, "Testledare Arkiv", UserRole.ShiftLeader, ship.Id, passwordHash));
+        await db.SaveChangesAsync();
+
+        _shipId = ship.Id;
+    }
+
+    // Inget att städa: databasen kastas när alla tester är klara.
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    // MB-2, första punkten: vilken roll som helst skickar DELETE /api/issues/{id}. Anropet nekas med 405
+    // (metoden finns inte), och problemet finns kvar med sin historik.
+    // Rollerna är personal och skiftledare på problemets arbetsplats, ruttansvarig och admin.
+    [Theory]
+    [InlineData(TestStaffNumber)]
+    [InlineData(TestShiftLeaderNumber)]
+    [InlineData("3001")]
+    [InlineData("9001")]
+    public async Task DeleteIssue_AnyRole_Returns405AndIssueRemains(string employeeNumber)
+    {
+        var issueId = await LogIssueAsync("Arkivhytt 901");
+        var before = await ReadIssueJsonAsync(issueId);
+        var client = await _factory.CreateClientForAsync(employeeNumber);
+
+        var response = await client.DeleteAsync($"/api/issues/{issueId}");
+
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, response.StatusCode);
+        Assert.Equal(before, await ReadIssueJsonAsync(issueId));
+    }
+
+    // Utan inloggning går det inte heller, och problemet finns kvar.
+    [Fact]
+    public async Task DeleteIssue_WithoutToken_IsRejectedAndIssueRemains()
+    {
+        var issueId = await LogIssueAsync("Arkivhytt 902");
+        var before = await ReadIssueJsonAsync(issueId);
+
+        var response = await _factory.CreateClient().DeleteAsync($"/api/issues/{issueId}");
+
+        // Svaret är 405 eller 401 beroende på vilken kontroll som hinner först. Det viktiga är att det är ett nej.
+        Assert.Contains(response.StatusCode, new[] { HttpStatusCode.MethodNotAllowed, HttpStatusCode.Unauthorized });
+        Assert.Equal(before, await ReadIssueJsonAsync(issueId));
+    }
+
+    // Det finns ingen väg in för att ändra eller ta bort ett problem eller dess historik.
+    // Skiftledaren, som har mest behörighet på arbetsplatsen, provar varje metod som brukar ändra eller radera,
+    // på problemet självt och på adresserna för kommentarer och stängning, plus några påhittade adresser för historiken.
+    // Svaret är 405 (adressen finns, men inte med den metoden) eller 404 (adressen finns inte). Problemet är oförändrat.
+    [Theory]
+    [InlineData("PUT", "")]
+    [InlineData("PATCH", "")]
+    [InlineData("PUT", "/comments")]
+    [InlineData("PATCH", "/comments")]
+    [InlineData("DELETE", "/comments")]
+    [InlineData("DELETE", "/comments/1")]
+    [InlineData("PUT", "/comments/1")]
+    [InlineData("PUT", "/close")]
+    [InlineData("DELETE", "/close")]
+    [InlineData("DELETE", "/history")]
+    [InlineData("PUT", "/history")]
+    [InlineData("DELETE", "/events/1")]
+    [InlineData("POST", "/reopen")]
+    public async Task ChangeOrDelete_AnyOtherWay_IsRejectedAndIssueIsUnchanged(string method, string suffix)
+    {
+        var issueId = await LogIssueAsync("Arkivhytt 903");
+        var shiftLeader = await _factory.CreateClientForAsync(TestShiftLeaderNumber);
+        await shiftLeader.PostAsJsonAsync($"/api/issues/{issueId}/comments", new { comment = "Tekniker kallad." });
+        var before = await ReadIssueJsonAsync(issueId);
+
+        // Anropet har ett innehåll som ser ut som ett försök att skriva om historiken.
+        var request = new HttpRequestMessage(new HttpMethod(method), $"/api/issues/{issueId}{suffix}")
+        {
+            Content = JsonContent.Create(new { comment = "Inget har hänt.", status = "Open", history = Array.Empty<object>() })
+        };
+        var response = await shiftLeader.SendAsync(request);
+
+        Assert.Contains(response.StatusCode, new[] { HttpStatusCode.MethodNotAllowed, HttpStatusCode.NotFound });
+        Assert.Equal(before, await ReadIssueJsonAsync(issueId));
+    }
+
+    // MB-2, andra punkten: historiken på ett stängt problem går inte att ändra.
+    // De enda två anrop som lägger till något i historiken är att kommentera och att stänga, och ett stängt
+    // problem säger nej till båda. Efteråt är problemet och historiken exakt som när det stängdes.
+    [Fact]
+    public async Task ClosedIssue_CommentOrCloseAgain_IsRejectedAndHistoryIsUnchanged()
+    {
+        // Givet: ett problem med en kommentar, stängt av skiftledaren som Åtgärdad.
+        var issueId = await LogIssueAsync("Arkivhytt 904");
+        var staff = await _factory.CreateClientForAsync(TestStaffNumber);
+        var shiftLeader = await _factory.CreateClientForAsync(TestShiftLeaderNumber);
+        await staff.PostAsJsonAsync($"/api/issues/{issueId}/comments", new { comment = "Tekniker kallad." });
+        var closed = await shiftLeader.PostAsJsonAsync($"/api/issues/{issueId}/close", new { status = "Resolved", comment = "Bytte låscylinder.", version = 2 });
+        Assert.Equal(HttpStatusCode.NoContent, closed.StatusCode);
+        var before = await ReadIssueJsonAsync(issueId);
+        var currentVersion = JsonDocument.Parse(before).RootElement.GetProperty("version").GetInt32();
+
+        // När: någon försöker lägga till en kommentar i efterhand.
+        var comment = await staff.PostAsJsonAsync($"/api/issues/{issueId}/comments", new { comment = "Det var aldrig något fel." });
+
+        // När: skiftledaren försöker stänga igen med en annan status, först med rätt version och sedan med en gammal.
+        var closeAgain = await shiftLeader.PostAsJsonAsync($"/api/issues/{issueId}/close", new { status = "CannotBeResolvedOnBoard", comment = "Ändrar mig.", version = currentVersion });
+        var closeWithOldVersion = await shiftLeader.PostAsJsonAsync($"/api/issues/{issueId}/close", new { status = "CannotBeResolvedOnBoard", comment = "Ändrar mig.", version = 2 });
+
+        // Så: alla tre nekas.
+        Assert.Equal(HttpStatusCode.BadRequest, comment.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, closeAgain.StatusCode);
+        Assert.Equal("Problemet är redan stängt.", (await closeAgain.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
+        Assert.Equal(HttpStatusCode.Conflict, closeWithOldVersion.StatusCode);
+
+        // Så: problemet är exakt som när det stängdes: status, version och alla tre raderna i historiken.
+        var after = await ReadIssueJsonAsync(issueId);
+        Assert.Equal(before, after);
+        var history = JsonDocument.Parse(after).RootElement.GetProperty("history").EnumerateArray().ToList();
+        Assert.Equal(new[] { "Created", "Comment", "Closed" }, history.Select(row => row.GetProperty("type").GetString()));
+        Assert.Equal("Bytte låscylinder.", history[2].GetProperty("comment").GetString());
+    }
+
+    // Ett stängt problem finns kvar och går att läsa (arkiverat, inte borttaget), fast det inte längre är med i listan över öppna.
+    [Fact]
+    public async Task ClosedIssue_IsNoLongerInTheOpenListButCanStillBeRead()
+    {
+        var issueId = await LogIssueAsync("Arkivhytt 905");
+        var shiftLeader = await _factory.CreateClientForAsync(TestShiftLeaderNumber);
+        await shiftLeader.PostAsJsonAsync($"/api/issues/{issueId}/close", new { status = "Resolved", comment = "Bytte låscylinder.", version = 1 });
+
+        var openList = await shiftLeader.GetFromJsonAsync<JsonElement>($"/api/workplaces/{_shipId}/issues");
+        var read = await shiftLeader.GetAsync($"/api/issues/{issueId}");
+
+        Assert.DoesNotContain(issueId, openList.EnumerateArray().Select(item => item.GetProperty("id").GetInt32()));
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+    }
+
+    // Databasens eget skydd: även kod som går förbi API:t och försöker ta bort ett problem får nej,
+    // eftersom historiken pekar på problemet och kopplingen är satt till Restrict (IssueConfiguration).
+    // 23503 är Postgres felkod för "en annan rad pekar på den här" (foreign key violation).
+    [Fact]
+    public async Task Database_DeletingAnIssue_IsRefusedBecauseItsHistoryPointsToIt()
+    {
+        var issueId = await LogIssueAsync("Arkivhytt 906");
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var exception = await Assert.ThrowsAsync<PostgresException>(
+            () => db.Database.ExecuteSqlInterpolatedAsync($"""DELETE FROM "Issues" WHERE "Id" = {issueId}"""));
+
+        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, exception.SqlState);
+        Assert.True(await db.Issues.AnyAsync(issue => issue.Id == issueId));
+    }
+
+    // Hjälpmetod: loggar ett problem på testfartyget som testets personal och lämnar tillbaka dess id.
+    private async Task<int> LogIssueAsync(string location)
+    {
+        var staff = await _factory.CreateClientForAsync(TestStaffNumber);
+        var categories = await staff.GetFromJsonAsync<JsonElement>("/api/categories");
+        var categoryId = categories.EnumerateArray().First().GetProperty("id").GetInt32();
+
+        var response = await staff.PostAsJsonAsync($"/api/workplaces/{_shipId}/issues", new
+        {
+            categoryId,
+            location,
+            description = "Testbeskrivning."
+        });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
+    }
+
+    // Hjälpmetod: hämtar hela problemet som JSON-text, läst av skiftledaren på arbetsplatsen.
+    // Två sådana texter jämförs före och efter ett anrop. Är de lika har ingenting ändrats:
+    // varken status, version, beskrivning eller någon rad i historiken.
+    private async Task<string> ReadIssueJsonAsync(int issueId)
+    {
+        var shiftLeader = await _factory.CreateClientForAsync(TestShiftLeaderNumber);
+        return await shiftLeader.GetStringAsync($"/api/issues/{issueId}");
+    }
+}

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Serviceloggen.Application.Abstractions;
 using Serviceloggen.Application.Shifts;
+using Serviceloggen.Domain.Entities;
 
 namespace Serviceloggen.Infrastructure.Persistence.Repositories;
 
@@ -35,6 +36,26 @@ public class ShiftRepository : IShiftRepository
                 // Skiftet är överlämnat om det finns en överlämning som utgår från det.
                 // Any blir en "EXISTS" i SQL: databasen svarar ja eller nej utan att hämta överlämningen.
                 _db.Handovers.Any(handover => handover.FromShiftId == shift.Id)))
+            .FirstOrDefaultAsync();
+    }
+
+    // Hämtar ett skift som entitet, eller null om det inte finns.
+    // AsNoTracking säger att skiftet bara ska läsas. Inget användningsfall ändrar ett skift.
+    public async Task<Shift?> GetByIdAsync(int shiftId)
+    {
+        return await _db.Shifts.AsNoTracking().SingleOrDefaultAsync(shift => shift.Id == shiftId);
+    }
+
+    // Hämtar id för nästa skift på arbetsplatsen, eller null om inget är inlagt.
+    public async Task<int?> GetNextShiftIdAsync(int workplaceId, DateTime fromUtc)
+    {
+        return await _db.Shifts
+            .Where(shift => shift.WorkplaceId == workplaceId && shift.StartsAt >= fromUtc)
+            // Tidigast först, så att det är det närmast följande skiftet som väljs.
+            .OrderBy(shift => shift.StartsAt)
+            // "(int?)" gör om id:t till ett värde som kan vara null. Annars hade FirstOrDefaultAsync svarat 0
+            // när inget skift finns, och 0 hade sett ut som ett id.
+            .Select(shift => (int?)shift.Id)
             .FirstOrDefaultAsync();
     }
 }

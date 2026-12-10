@@ -1,4 +1,5 @@
 using Serviceloggen.Application.Shifts;
+using Serviceloggen.Domain.Entities;
 
 namespace Serviceloggen.Application.Abstractions;
 
@@ -12,4 +13,12 @@ public interface IShiftRepository
     // Svaret är null om skiftledaren inte har något skift då.
     // Metoden kontrollerar inte vem som frågar. Det gör användningsfallet innan den anropas.
     Task<OngoingShift?> GetOngoingForLeaderAsync(int shiftLeaderId, DateTime utcNow);
+
+    // Hämtar ett skift som entitet, eller null om det inte finns.
+    // Entiteten behövs för att fråga den om vem som är skiftledare och om skiftet pågår (Shift.IsOngoingAt).
+    Task<Shift?> GetByIdAsync(int shiftId);
+
+    // Hämtar id för nästa skift på arbetsplatsen: det skift som börjar tidigast vid eller efter den angivna tidpunkten.
+    // Svaret är null om inget sådant skift är inlagt (UC-3, felflöde 5a).
+    Task<int?> GetNextShiftIdAsync(int workplaceId, DateTime fromUtc);
 }

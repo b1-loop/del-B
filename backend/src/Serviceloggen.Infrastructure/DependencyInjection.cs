@@ -46,6 +46,7 @@ public static class DependencyInjection
         services.AddScoped<IWorkplaceRepository, WorkplaceRepository>();
         services.AddScoped<ICategoryRepository, CategoryRepository>();
         services.AddScoped<IShiftRepository, ShiftRepository>();
+        services.AddScoped<IHandoverRepository, HandoverRepository>();
 
         // Klassen som fyller en tom databas med testdata. Scoped, eftersom den använder AppDbContext,
         // som också är scoped. En tjänst får inte leva längre än det den är beroende av.

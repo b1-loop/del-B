@@ -578,6 +578,130 @@ public class IssueServiceTests
         Assert.Empty(_issues.LocationRequests);
     }
 
+    // ---- Kommentera ett problem (US-1.5, MB-3) ----
+
+    private const int OpenShipIssueId = 300;
+    private static readonly AddCommentRequest ValidComment = new("Tekniker kallad.");
+
+    // Hjälpmetod: lägger in ett öppet problem på fartyget, loggat en timme före Now, och lämnar tillbaka det.
+    private Issue AddOpenIssueOnShip()
+    {
+        var issue = new Issue(ShipId, departureId: null, CabinCategoryId, createdById: 7, "Hytt 7312", "Låset går inte att låsa.", Now.AddHours(-1));
+        _issues.AddExisting(OpenShipIssueId, issue);
+        return issue;
+    }
+
+    // US-1.5, första kriteriet: kommentaren hamnar i historiken med vem som skrev den och när, och sparas.
+    // Både personal och skiftledare på arbetsplatsen får kommentera.
+    [Theory]
+    [InlineData(UserRole.Staff)]
+    [InlineData(UserRole.ShiftLeader)]
+    public async Task AddComment_OnOwnWorkplace_AddsCommentWithUserAndTimeAndSaves(UserRole role)
+    {
+        var issue = AddOpenIssueOnShip();
+        var user = new CurrentUser(Id: 8, role, WorkplaceId: ShipId);
+
+        await _service.AddCommentAsync(user, OpenShipIssueId, new AddCommentRequest("  Tekniker kallad.  "), Now);
+
+        // Historiken har nu två händelser: "Skapad" och kommentaren.
+        Assert.Equal(2, issue.Events.Count);
+        var comment = issue.Events.Last();
+        Assert.Equal(IssueEventType.Comment, comment.Type);
+        Assert.Equal("Tekniker kallad.", comment.Comment);
+        Assert.Equal(8, comment.UserId);
+        Assert.Equal(Now, comment.At);
+
+        // En kommentar ändrar inte statusen.
+        Assert.Equal(IssueStatus.Open, issue.Status);
+        Assert.Equal(1, _issues.SaveCount);
+    }
+
+    // US-1.5, andra kriteriet: en tom kommentar sparas inte. Det gäller även en som bara är mellanslag, och en som saknas helt.
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)]
+    public async Task AddComment_EmptyComment_ThrowsDomainExceptionAndSavesNothing(string? text)
+    {
+        var issue = AddOpenIssueOnShip();
+        var ida = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
+
+        var exception = await Assert.ThrowsAsync<DomainException>(
+            () => _service.AddCommentAsync(ida, OpenShipIssueId, new AddCommentRequest(text), Now));
+
+        Assert.Equal("Kommentar måste anges.", exception.Message);
+        Assert.Single(issue.Events);
+        Assert.Equal(0, _issues.SaveCount);
+    }
+
+    // MB-3: den som arbetar på en annan arbetsplats får inte kommentera, och inget sparas.
+    [Fact]
+    public async Task AddComment_StaffOnAnotherWorkplace_ThrowsForbiddenAndSavesNothing()
+    {
+        var issue = AddOpenIssueOnShip();
+        var omar = new CurrentUser(Id: 9, UserRole.Staff, WorkplaceId: TerminalId);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.AddCommentAsync(omar, OpenShipIssueId, ValidComment, Now));
+
+        Assert.Single(issue.Events);
+        Assert.Equal(0, _issues.SaveCount);
+    }
+
+    // Behörighetsmatrisen: ruttansvarig får läsa problemen på sin rutt men inte kommentera, och admin inte heller.
+    [Theory]
+    [InlineData(UserRole.RouteManager)]
+    [InlineData(UserRole.Admin)]
+    public async Task AddComment_RoleWithoutWorkplace_ThrowsForbiddenAndSavesNothing(UserRole role)
+    {
+        var issue = AddOpenIssueOnShip();
+        _workplaces.AddManagedWorkplace(ShipId, SaraId);
+        var user = new CurrentUser(SaraId, role, WorkplaceId: null);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.AddCommentAsync(user, OpenShipIssueId, ValidComment, Now));
+
+        Assert.Single(issue.Events);
+        Assert.Equal(0, _issues.SaveCount);
+    }
+
+    // Ett problem som inte finns ger samma nej, med samma text, som ett problem på en annan arbetsplats.
+    // Svaret avslöjar alltså inte vilka id som finns.
+    [Fact]
+    public async Task AddComment_IssueDoesNotExist_ThrowsSameForbiddenAsForAnotherWorkplace()
+    {
+        AddOpenIssueOnShip();
+        var omar = new CurrentUser(Id: 9, UserRole.Staff, WorkplaceId: TerminalId);
+
+        var missing = await Assert.ThrowsAsync<ForbiddenException>(() => _service.AddCommentAsync(omar, 999, ValidComment, Now));
+        var notMine = await Assert.ThrowsAsync<ForbiddenException>(() => _service.AddCommentAsync(omar, OpenShipIssueId, ValidComment, Now));
+
+        Assert.Equal(notMine.Message, missing.Message);
+    }
+
+    // Behörigheten avgörs före texten: den som inte får kommentera får 403 även med en tom kommentar (beslut 38).
+    [Fact]
+    public async Task AddComment_EmptyCommentOnAnotherWorkplace_ThrowsForbiddenNotDomainException()
+    {
+        AddOpenIssueOnShip();
+        var omar = new CurrentUser(Id: 9, UserRole.Staff, WorkplaceId: TerminalId);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.AddCommentAsync(omar, OpenShipIssueId, new AddCommentRequest(""), Now));
+    }
+
+    // Ett stängt problem är arkiverat och kan inte kommenteras. Historiken är som den var när det stängdes (MB-2).
+    [Fact]
+    public async Task AddComment_ClosedIssue_ThrowsDomainExceptionAndSavesNothing()
+    {
+        var issue = AddOpenIssueOnShip();
+        issue.Close(userId: 8, IssueStatus.Resolved, "Bytte låscylinder.", Now.AddMinutes(-10));
+        var ida = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
+
+        var exception = await Assert.ThrowsAsync<DomainException>(() => _service.AddCommentAsync(ida, OpenShipIssueId, ValidComment, Now));
+
+        Assert.Equal("Problemet är stängt och kan inte kommenteras.", exception.Message);
+        Assert.Equal(2, issue.Events.Count);
+        Assert.Equal(0, _issues.SaveCount);
+    }
+
     // Låtsasversion av ICategoryRepository med en enda kategori, Hytt.
     private class FakeCategoryRepository : ICategoryRepository
     {
@@ -711,6 +835,28 @@ public class IssueServiceTests
         }
 
         // Problem som har sparats genom AddAsync, så att ett test kan se vad som sparades, eller att inget sparades.
+        // Problem som redan "finns i databasen", för testerna som kommenterar. Nyckeln är problemets id.
+        private readonly Dictionary<int, Issue> _existing = new();
+
+        // Räknar hur många gånger ändringar har sparats, så att ett test kan visa att inget sparades.
+        public int SaveCount { get; private set; }
+
+        public void AddExisting(int issueId, Issue issue)
+        {
+            _existing[issueId] = issue;
+        }
+
+        public Task<Issue?> GetByIdAsync(int issueId)
+        {
+            return Task.FromResult(_existing.GetValueOrDefault(issueId));
+        }
+
+        public Task SaveChangesAsync()
+        {
+            SaveCount++;
+            return Task.CompletedTask;
+        }
+
         public List<Issue> Added { get; } = new();
 
         public Task AddAsync(Issue issue)

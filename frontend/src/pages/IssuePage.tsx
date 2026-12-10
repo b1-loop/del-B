@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
 import { ApiError } from '../api/client.ts'
-import { getIssue, statusLabels } from '../api/issues.ts'
+import { addComment, getIssue, statusLabels } from '../api/issues.ts'
 import type { IssueDetails, IssueHistoryItem } from '../api/issues.ts'
 import { useAuth } from '../auth/AuthContext.ts'
 import { ErrorMessage } from '../components/ErrorMessage.tsx'
@@ -18,7 +19,7 @@ type ViewState =
 // Sidan på adressen /problem/:id. Den visar ett problem med beskrivning och historik (wireframe V4).
 // Vem som helst som är inloggad kan skriva vilken siffra som helst i adressen. Det är inget problem:
 // API:t svarar 403 för ett problem användaren inte får se, och då visas bara felmeddelandet (MB-3).
-// Sidan har inga knappar för att kommentera eller stänga än. De kommer med US-1.5 och US-1.6.
+// Under historiken finns ett fält för att kommentera (US-1.5). Knapparna för att stänga kommer med US-1.6.
 export function IssuePage() {
   // useParams läser parametrarna i adressen. Värdet är alltid text, eller saknas.
   const { id } = useParams()
@@ -75,6 +76,22 @@ function IssueView({ issueId }: { issueId: number }) {
     setAttempt((current) => current + 1)
   }
 
+  // Hämtar problemet igen efter att en kommentar har sparats, så att den nya raden syns i historiken.
+  // Till skillnad från retry() byts vyn inte till "Hämtar…": det gamla innehållet står kvar tills det nya har kommit.
+  function reload() {
+    setAttempt((current) => current + 1)
+  }
+
+  // Ska kommentarsfältet visas? Bara för personal och skiftledare, på deras egen arbetsplats, och bara
+  // för ett öppet problem. Det här är samma regel som API:t har, men här är den bara till för att inte visa
+  // ett fält som ändå skulle ge nej. Den som går runt appen möter fortfarande API:ts kontroll (MB-3).
+  const canComment =
+    auth.status === 'loggedIn' &&
+    state.status === 'ready' &&
+    (auth.user.role === 'Staff' || auth.user.role === 'ShiftLeader') &&
+    auth.user.workplaceId === state.issue.workplaceId &&
+    state.issue.status === 'Open'
+
   // Vart "Tillbaka" leder. Personal och skiftledare har listan på startsidan.
   // Ruttansvarig kom från en arbetsplats lista och ska tillbaka dit. Vilken arbetsplats det var
   // vet vi först när problemet har hämtats. Innan dess, och vid fel, leder länken till startsidan.
@@ -94,6 +111,8 @@ function IssueView({ issueId }: { issueId: number }) {
       )}
 
       {state.status === 'ready' && <IssueContent issue={state.issue} />}
+
+      {canComment && <CommentForm issueId={issueId} onSaved={reload} />}
     </main>
   )
 }
@@ -150,4 +169,74 @@ function describeEvent(item: IssueHistoryItem): string {
   }
 
   return `${item.userName}: ${item.comment ?? ''}`
+}
+
+// Formuläret för att kommentera ett problem (US-1.5), t.ex. "tekniker kallad".
+// "onSaved" är en funktion som vyn ovanför skickar in. Den anropas när kommentaren är sparad,
+// och vyn hämtar då problemet igen så att kommentaren syns i historiken.
+function CommentForm({ issueId, onSaved }: { issueId: number; onSaved: () => void }) {
+  const { logout } = useAuth()
+
+  // Det användaren har skrivit i fältet.
+  const [text, setText] = useState('')
+
+  // Sant medan anropet pågår. Då är fältet och knappen avstängda, så att samma kommentar inte skickas två gånger.
+  const [isSaving, setIsSaving] = useState(false)
+
+  // Felet från API:t, t.ex. "Kommentar måste anges.", eller null när det inte finns något fel.
+  const [error, setError] = useState<string | null>(null)
+
+  async function handleSubmit(event: FormEvent) {
+    // Hindrar webbläsaren från att ladda om sidan, som den annars gör när ett formulär skickas.
+    event.preventDefault()
+    setIsSaving(true)
+    setError(null)
+
+    try {
+      // Texten skickas som den är. Det är API:t som avgör om den duger, även om den är tom (beslut 39).
+      await addComment(issueId, text)
+
+      // Sparat: fältet töms och vyn hämtar problemet igen.
+      setText('')
+      onSaved()
+    } catch (caught: unknown) {
+      if (caught instanceof ApiError && caught.status === 401) {
+        logout()
+        return
+      }
+
+      // Det användaren har skrivit ligger kvar i fältet, så att inget behöver skrivas om.
+      setError(caught instanceof ApiError ? caught.message : 'Något gick fel. Försök igen om en stund.')
+    } finally {
+      // "finally" körs oavsett om det gick bra eller inte, så knappen blir alltid tryckbar igen.
+      setIsSaving(false)
+    }
+  }
+
+  return (
+    <form className="form comment-form" onSubmit={handleSubmit} noValidate>
+      <label>
+        Kommentar
+        <textarea
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          placeholder="Vad har gjorts hittills?"
+          rows={3}
+          maxLength={1000}
+          disabled={isSaving}
+          aria-invalid={error !== null}
+        />
+      </label>
+
+      {error && (
+        <div className="error" role="alert">
+          {error}
+        </div>
+      )}
+
+      <button className="btn" type="submit" disabled={isSaving}>
+        {isSaving ? 'Sparar…' : 'Spara kommentar'}
+      </button>
+    </form>
+  )
 }

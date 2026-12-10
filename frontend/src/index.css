@@ -394,3 +394,8 @@ a.card:focus-visible {
   margin: 0;
   color: var(--muted);
 }
+
+/* Kommentarsformuläret under historiken på ett problem. Avståndet uppåt skiljer det från historikens sista rad. */
+.comment-form {
+  margin-top: 18px;
+}

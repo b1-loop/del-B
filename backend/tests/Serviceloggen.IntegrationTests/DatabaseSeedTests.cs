@@ -69,9 +69,17 @@ public class DatabaseSeedTests
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var now = DateTime.UtcNow;
 
+        // Testdatans två arbetsplatser. Andra testklasser lägger in egna arbetsplatser med egna skift
+        // i samma databas, och de ska inte räknas här.
+        var seededWorkplaceIds = await db.Workplaces
+            .Where(workplace => workplace.Name == "M/S Nordvåg" || workplace.Name == "Terminal Göteborg")
+            .Select(workplace => workplace.Id)
+            .ToListAsync();
+        Assert.Equal(2, seededWorkplaceIds.Count);
+
         // Så: varje arbetsplats har exakt ett skift som pågår just nu. Det behövs för överlämningen (US-2.1).
         var ongoingShifts = await db.Shifts
-            .Where(shift => shift.StartsAt <= now && now < shift.EndsAt)
+            .Where(shift => seededWorkplaceIds.Contains(shift.WorkplaceId) && shift.StartsAt <= now && now < shift.EndsAt)
             .ToListAsync();
 
         Assert.Equal(2, ongoingShifts.Count);

@@ -1,0 +1,366 @@
+using Serviceloggen.Application.Abstractions;
+using Serviceloggen.Application.Auth;
+using Serviceloggen.Application.Exceptions;
+using Serviceloggen.Application.Handovers;
+using Serviceloggen.Application.Issues;
+using Serviceloggen.Application.Shifts;
+using Serviceloggen.Domain.Entities;
+using Serviceloggen.Domain.Enums;
+using Serviceloggen.Domain.Exceptions;
+
+namespace Serviceloggen.UnitTests.Application.Handovers;
+
+// Enhetstester för HandoverService. De kör utan databas, med låtsasrepositories ("fakes") längst ner i filen.
+// Uppställningen: Anton (id 8) är skiftledare på fartyget och har dagskiftet. Maja (id 9) har nattskiftet,
+// som börjar när dagskiftet slutar. På fartyget finns tre öppna problem, och i terminalen ett.
+public class HandoverServiceTests
+{
+    private const int ShipId = 1;
+    private const int TerminalId = 2;
+    private const int AntonId = 8;
+    private const int MajaId = 9;
+    private const int DayShiftId = 40;
+    private const int NightShiftId = 41;
+
+    // Dagskiftet, och en tidpunkt mitt i det.
+    private static readonly DateTime DayStart = new(2026, 12, 10, 5, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime DayEnd = new(2026, 12, 10, 17, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime Noon = new(2026, 12, 10, 11, 0, 0, DateTimeKind.Utc);
+
+    private static readonly CurrentUser Anton = new(AntonId, UserRole.ShiftLeader, WorkplaceId: ShipId);
+    private static readonly CurrentUser Maja = new(MajaId, UserRole.ShiftLeader, WorkplaceId: ShipId);
+
+    private static readonly HandOverRequest ValidRequest = new("Tekniker kommer 06:00.");
+
+    private readonly FakeShiftRepository _shifts = new();
+    private readonly FakeHandoverRepository _handovers = new();
+    private readonly FakeIssueRepository _issues = new();
+    private readonly HandoverService _service;
+
+    public HandoverServiceTests()
+    {
+        _service = new HandoverService(_shifts, _handovers, _issues);
+
+        _shifts.AddOngoing(AntonId, new OngoingShift(DayShiftId, ShipId, DayStart, DayEnd, IsHandedOver: false));
+        _shifts.AddShift(DayShiftId, new Shift(ShipId, AntonId, DayStart, DayEnd));
+        _shifts.AddShift(NightShiftId, new Shift(ShipId, MajaId, DayEnd, DayEnd.AddHours(12)));
+
+        _issues.AddOpen(ShipId, 100, 101, 102);
+        _issues.AddOpen(TerminalId, 200);
+    }
+
+    // ---- Mitt pågående skift (UC-3, förvillkoret) ----
+
+    // Skiftledaren får sitt eget pågående skift.
+    [Fact]
+    public async Task GetMyShift_ShiftLeaderDuringOwnShift_ReturnsTheShift()
+    {
+        var shift = await _service.GetMyShiftAsync(Anton, Noon);
+
+        Assert.NotNull(shift);
+        Assert.Equal(DayShiftId, shift.Id);
+        Assert.Equal(ShipId, shift.WorkplaceId);
+        Assert.False(shift.IsHandedOver);
+    }
+
+    // Frågan ställs för den som står i token och med tiden som skickades in.
+    [Fact]
+    public async Task GetMyShift_AsksForTheUserInTheTokenAtTheGivenTime()
+    {
+        await _service.GetMyShiftAsync(Anton, Noon);
+
+        Assert.Equal((AntonId, Noon), Assert.Single(_shifts.OngoingRequests));
+    }
+
+    // En skiftledare som inte har något skift just nu får null, inte ett fel och inte någon annans skift.
+    // Maja arbetar på samma fartyg, men det är Anton som har dagskiftet.
+    [Fact]
+    public async Task GetMyShift_ShiftLeaderWithoutOngoingShift_ReturnsNull()
+    {
+        var shift = await _service.GetMyShiftAsync(Maja, Noon);
+
+        Assert.Null(shift);
+    }
+
+    // Behörighetsmatrisen: personal, ruttansvarig och admin har inga skift att lämna över.
+    // De nekas innan någon fråga ställs till databasen.
+    [Theory]
+    [InlineData(UserRole.Staff, ShipId)]
+    [InlineData(UserRole.RouteManager, null)]
+    [InlineData(UserRole.Admin, null)]
+    public async Task GetMyShift_AnyOtherRole_ThrowsForbiddenWithoutAsking(UserRole role, int? workplaceId)
+    {
+        // Användaren har samma id som Anton. Det är rollen som avgör, inte id:t.
+        var user = new CurrentUser(AntonId, role, workplaceId);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetMyShiftAsync(user, Noon));
+
+        Assert.Empty(_shifts.OngoingRequests);
+    }
+
+    // ---- Lämna över skiftet (US-2.1) ----
+
+    // US-2.1, första och andra kriteriet: alla öppna problem på arbetsplatsen följer med, och överlämningen
+    // sparas med tiden och vem som lämnade över. Mottagaren är nästa skift på arbetsplatsen.
+    [Fact]
+    public async Task HandOver_OwnOngoingShift_SavesHandoverWithAllOpenIssuesCommentUserAndTime()
+    {
+        await _service.HandOverAsync(Anton, DayShiftId, new HandOverRequest("  Tekniker kommer 06:00.  "), Noon);
+
+        var saved = Assert.Single(_handovers.Added);
+        Assert.Equal(DayShiftId, saved.FromShiftId);
+        Assert.Equal(NightShiftId, saved.ToShiftId);
+        Assert.Equal(AntonId, saved.HandedOverById);
+        Assert.Equal(Noon, saved.HandedOverAt);
+        Assert.Equal("Tekniker kommer 06:00.", saved.Comment);
+
+        // Alla tre problemen på fartyget är med, och inget från terminalen.
+        Assert.Equal(new[] { 100, 101, 102 }, saved.Issues.Select(issue => issue.IssueId).OrderBy(id => id));
+
+        // Överlämningen är okvitterad från början (US-2.2).
+        Assert.False(saved.IsAcknowledged);
+    }
+
+    // Metoden svarar med id:t som överlämningen fick när den sparades.
+    [Fact]
+    public async Task HandOver_OwnOngoingShift_ReturnsTheNewHandoversId()
+    {
+        var handoverId = await _service.HandOverAsync(Anton, DayShiftId, ValidRequest, Noon);
+
+        Assert.Equal(_handovers.Added.Single().Id, handoverId);
+    }
+
+    // KF-7: listan med problem hämtas för skiftets arbetsplats. Anropet har inget fält där ett problem kan väljas bort.
+    [Fact]
+    public async Task HandOver_AsksForOpenIssuesOnTheShiftsWorkplace()
+    {
+        await _service.HandOverAsync(Anton, DayShiftId, ValidRequest, Noon);
+
+        Assert.Equal(ShipId, Assert.Single(_issues.OpenRequests));
+    }
+
+    // US-2.1, tredje kriteriet: utan öppna problem går det att lämna över med bara en kommentar.
+    [Fact]
+    public async Task HandOver_NoOpenIssues_SavesHandoverWithOnlyTheComment()
+    {
+        _issues.Clear(ShipId);
+
+        await _service.HandOverAsync(Anton, DayShiftId, ValidRequest, Noon);
+
+        var saved = Assert.Single(_handovers.Added);
+        Assert.Empty(saved.Issues);
+        Assert.Equal("Tekniker kommer 06:00.", saved.Comment);
+    }
+
+    // UC-3, felflöde 5a: inget nästa skift är inlagt. Överlämningen sparas ändå, utan mottagande skift.
+    [Fact]
+    public async Task HandOver_NoNextShift_SavesHandoverWithoutReceivingShift()
+    {
+        _shifts.RemoveShift(NightShiftId);
+
+        await _service.HandOverAsync(Anton, DayShiftId, ValidRequest, Noon);
+
+        Assert.Null(Assert.Single(_handovers.Added).ToShiftId);
+    }
+
+    // Nästa skift söks på samma arbetsplats, från tiden då det egna skiftet slutar.
+    [Fact]
+    public async Task HandOver_LooksForTheNextShiftOnTheSameWorkplaceFromTheEndOfTheShift()
+    {
+        await _service.HandOverAsync(Anton, DayShiftId, ValidRequest, Noon);
+
+        Assert.Equal((ShipId, DayEnd), Assert.Single(_shifts.NextShiftRequests));
+    }
+
+    // UC-3, felflöde 4a: Maja är skiftledare på samma fartyg men försöker lämna över Antons skift. Det nekas.
+    [Fact]
+    public async Task HandOver_AnotherShiftLeadersShift_ThrowsForbiddenAndSavesNothing()
+    {
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.HandOverAsync(Maja, DayShiftId, ValidRequest, Noon));
+
+        Assert.Empty(_handovers.Added);
+    }
+
+    // Ett skift som inte finns ger samma nej, med samma text, som någon annans skift.
+    [Fact]
+    public async Task HandOver_ShiftDoesNotExist_ThrowsSameForbiddenAsForAnotherLeadersShift()
+    {
+        var missing = await Assert.ThrowsAsync<ForbiddenException>(() => _service.HandOverAsync(Maja, 999, ValidRequest, Noon));
+        var notMine = await Assert.ThrowsAsync<ForbiddenException>(() => _service.HandOverAsync(Maja, DayShiftId, ValidRequest, Noon));
+
+        Assert.Equal(notMine.Message, missing.Message);
+        Assert.Empty(_handovers.Added);
+    }
+
+    // Behörighetsmatrisen: personal, ruttansvarig och admin lämnar inte över. De nekas innan skiftet ens slås upp.
+    [Theory]
+    [InlineData(UserRole.Staff, ShipId)]
+    [InlineData(UserRole.RouteManager, null)]
+    [InlineData(UserRole.Admin, null)]
+    public async Task HandOver_AnyOtherRole_ThrowsForbiddenWithoutLookingUpTheShift(UserRole role, int? workplaceId)
+    {
+        // Användaren har samma id som skiftets skiftledare. Det är rollen som avgör.
+        var user = new CurrentUser(AntonId, role, workplaceId);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.HandOverAsync(user, DayShiftId, ValidRequest, Noon));
+
+        Assert.Empty(_shifts.ShiftRequests);
+        Assert.Empty(_handovers.Added);
+    }
+
+    // Beslut 45: bara ett pågående skift kan lämnas över. Före starten och från och med slutet nekas det.
+    // Sista sekunden av skiftet går bra.
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    [InlineData(43199, true)]
+    [InlineData(43200, false)]
+    public async Task HandOver_OnlyWhileTheShiftIsOngoing(int secondsAfterStart, bool expectedAllowed)
+    {
+        var at = DayStart.AddSeconds(secondsAfterStart);
+
+        if (expectedAllowed)
+        {
+            await _service.HandOverAsync(Anton, DayShiftId, ValidRequest, at);
+            Assert.Single(_handovers.Added);
+        }
+        else
+        {
+            await Assert.ThrowsAsync<DomainException>(() => _service.HandOverAsync(Anton, DayShiftId, ValidRequest, at));
+            Assert.Empty(_handovers.Added);
+        }
+    }
+
+    // Ett skift lämnas över en gång. Ett andra försök nekas, och den första överlämningen står kvar ensam.
+    [Fact]
+    public async Task HandOver_ShiftAlreadyHandedOver_ThrowsDomainExceptionAndKeepsTheFirst()
+    {
+        await _service.HandOverAsync(Anton, DayShiftId, ValidRequest, Noon);
+
+        var exception = await Assert.ThrowsAsync<DomainException>(
+            () => _service.HandOverAsync(Anton, DayShiftId, new HandOverRequest("Ändrar mig."), Noon.AddMinutes(5)));
+
+        Assert.Equal("Skiftet är redan överlämnat.", exception.Message);
+        Assert.Equal("Tekniker kommer 06:00.", Assert.Single(_handovers.Added).Comment);
+    }
+
+    // Kommentaren krävs alltid, även när det finns öppna problem att lämna över.
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)]
+    public async Task HandOver_EmptyComment_ThrowsDomainExceptionAndSavesNothing(string? comment)
+    {
+        var exception = await Assert.ThrowsAsync<DomainException>(
+            () => _service.HandOverAsync(Anton, DayShiftId, new HandOverRequest(comment), Noon));
+
+        Assert.Equal("Skriv en kommentar till nästa skift.", exception.Message);
+        Assert.Empty(_handovers.Added);
+    }
+
+    // Behörigheten avgörs före allt annat: Maja får 403 för Antons skift även med tom kommentar (beslut 38).
+    [Fact]
+    public async Task HandOver_AnotherLeadersShiftWithEmptyComment_ThrowsForbiddenNotDomainException()
+    {
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.HandOverAsync(Maja, DayShiftId, new HandOverRequest(""), Noon));
+    }
+
+    // Låtsasversion av IShiftRepository.
+    private class FakeShiftRepository : IShiftRepository
+    {
+        private readonly Dictionary<int, OngoingShift> _ongoing = new();
+        private readonly Dictionary<int, Shift> _shifts = new();
+
+        // Varje fråga skrivs upp, så att ett test kan visa vad som frågades efter, eller att ingen fråga ställdes.
+        public List<(int ShiftLeaderId, DateTime UtcNow)> OngoingRequests { get; } = new();
+        public List<int> ShiftRequests { get; } = new();
+        public List<(int WorkplaceId, DateTime FromUtc)> NextShiftRequests { get; } = new();
+
+        public void AddOngoing(int shiftLeaderId, OngoingShift shift) => _ongoing[shiftLeaderId] = shift;
+
+        // Entiteten Shift får sitt id av databasen, så här hålls id:t vid sidan av, som nyckel.
+        public void AddShift(int shiftId, Shift shift) => _shifts[shiftId] = shift;
+
+        public void RemoveShift(int shiftId) => _shifts.Remove(shiftId);
+
+        // Svarar med skiftet bara om tidpunkten ligger inom det, som det riktiga repositoryt.
+        public Task<OngoingShift?> GetOngoingForLeaderAsync(int shiftLeaderId, DateTime utcNow)
+        {
+            OngoingRequests.Add((shiftLeaderId, utcNow));
+
+            var shift = _ongoing.GetValueOrDefault(shiftLeaderId);
+            var isOngoing = shift is not null && shift.StartsAt <= utcNow && utcNow < shift.EndsAt;
+
+            return Task.FromResult(isOngoing ? shift : null);
+        }
+
+        public Task<Shift?> GetByIdAsync(int shiftId)
+        {
+            ShiftRequests.Add(shiftId);
+            return Task.FromResult(_shifts.GetValueOrDefault(shiftId));
+        }
+
+        // Det skift på arbetsplatsen som börjar tidigast vid eller efter tidpunkten, som det riktiga repositoryt.
+        public Task<int?> GetNextShiftIdAsync(int workplaceId, DateTime fromUtc)
+        {
+            NextShiftRequests.Add((workplaceId, fromUtc));
+
+            var next = _shifts
+                .Where(pair => pair.Value.WorkplaceId == workplaceId && pair.Value.StartsAt >= fromUtc)
+                .OrderBy(pair => pair.Value.StartsAt)
+                .Select(pair => (int?)pair.Key)
+                .FirstOrDefault();
+
+            return Task.FromResult(next);
+        }
+    }
+
+    // Låtsasversion av IHandoverRepository. Den håller de sparade överlämningarna i en lista.
+    private class FakeHandoverRepository : IHandoverRepository
+    {
+        public List<Handover> Added { get; } = new();
+
+        public Task<bool> ExistsForShiftAsync(int shiftId)
+        {
+            return Task.FromResult(Added.Any(handover => handover.FromShiftId == shiftId));
+        }
+
+        public Task AddAsync(Handover handover)
+        {
+            Added.Add(handover);
+            return Task.CompletedTask;
+        }
+    }
+
+    // Låtsasversion av IIssueRepository. HandoverService använder bara listan över öppna problem,
+    // så de andra metoderna kastar ett fel om något test skulle råka anropa dem.
+    private class FakeIssueRepository : IIssueRepository
+    {
+        private readonly Dictionary<int, List<OpenIssueItem>> _open = new();
+
+        // Arbetsplatserna som listan har hämtats för.
+        public List<int> OpenRequests { get; } = new();
+
+        public void AddOpen(int workplaceId, params int[] issueIds)
+        {
+            _open[workplaceId] = issueIds
+                .Select(id => new OpenIssueItem(id, $"Plats {id}", "Hytt", "Ida", DayStart, IsRecurring: false))
+                .ToList();
+        }
+
+        public void Clear(int workplaceId) => _open.Remove(workplaceId);
+
+        public Task<IReadOnlyList<OpenIssueItem>> GetOpenByWorkplaceAsync(int workplaceId)
+        {
+            OpenRequests.Add(workplaceId);
+            IReadOnlyList<OpenIssueItem> result = _open.GetValueOrDefault(workplaceId) ?? new List<OpenIssueItem>();
+            return Task.FromResult(result);
+        }
+
+        public Task<IssueDetails?> GetDetailsAsync(int issueId) => throw new NotSupportedException();
+        public Task<IReadOnlyList<string>> GetLocationsLoggedSinceAsync(int workplaceId, int categoryId, DateTime sinceUtc) => throw new NotSupportedException();
+        public Task AddAsync(Issue issue) => throw new NotSupportedException();
+        public Task<Issue?> GetByIdAsync(int issueId) => throw new NotSupportedException();
+        public Task SaveChangesAsync() => throw new NotSupportedException();
+    }
+}

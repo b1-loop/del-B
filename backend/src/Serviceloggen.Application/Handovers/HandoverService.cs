@@ -1,0 +1,109 @@
+using Serviceloggen.Application.Abstractions;
+using Serviceloggen.Application.Auth;
+using Serviceloggen.Application.Exceptions;
+using Serviceloggen.Application.Shifts;
+using Serviceloggen.Domain.Entities;
+using Serviceloggen.Domain.Enums;
+using Serviceloggen.Domain.Exceptions;
+
+namespace Serviceloggen.Application.Handovers;
+
+// Användningsfallen som rör överlämning mellan skift (US-2.1, US-2.2).
+// De ligger i en egen klass och inte i IssueService: överlämning är ett eget område med egna regler,
+// och en klass som gör en sak är lättare att läsa och testa.
+// Som i de andra tjänsterna börjar varje metod med att kontrollera att användaren får göra det hen ber om.
+public class HandoverService
+{
+    // Texten när någon som inte är skiftledare försöker göra något med skift eller överlämningar.
+    private const string OnlyShiftLeaders = "Bara skiftledare kan lämna över och kvittera skift.";
+
+    // Samma text oavsett om skiftet saknas eller är någon annans, så att svaret inte avslöjar vilka skift som finns.
+    private const string NotYourShift = "Du har inte behörighet att lämna över det här skiftet.";
+
+    // Texten när ett skift redan är överlämnat. Den är "public" eftersom HandoverRepository använder samma text
+    // när databasen stoppar en andra överlämning som kom i exakt samma ögonblick som den första.
+    public const string AlreadyHandedOver = "Skiftet är redan överlämnat.";
+
+    private readonly IShiftRepository _shifts;
+    private readonly IHandoverRepository _handovers;
+    private readonly IIssueRepository _issues;
+
+    // Tjänsten behöver tre kontrakt: skiften (vems skift är det, och vilket kommer sedan?),
+    // överlämningarna (finns det redan en, och spara den nya) och problemen (vilka är öppna?).
+    public HandoverService(IShiftRepository shifts, IHandoverRepository handovers, IIssueRepository issues)
+    {
+        _shifts = shifts;
+        _handovers = handovers;
+        _issues = issues;
+    }
+
+    // Lämnar över ett skift till nästa (US-2.1) och svarar med överlämningens id.
+    // Alla öppna problem på arbetsplatsen följer med. Användaren kan inte välja bort något (KF-7).
+    public async Task<int> HandOverAsync(CurrentUser user, int shiftId, HandOverRequest request, DateTime utcNow)
+    {
+        // 1. Bara skiftledare lämnar över (behörighetsmatrisen). Rollen står i token.
+        if (user.Role != UserRole.ShiftLeader)
+        {
+            throw new ForbiddenException(OnlyShiftLeaders);
+        }
+
+        // 2. Är det användarens eget skift? Att vara skiftledare på samma arbetsplats räcker inte:
+        //    det är den som står som skiftledare på just det här skiftet som får lämna över det (UC-3, felflöde 4a).
+        //    Ett skift som inte finns ger samma nej som någon annans.
+        var shift = await _shifts.GetByIdAsync(shiftId);
+        if (shift is null || shift.ShiftLeaderId != user.Id)
+        {
+            throw new ForbiddenException(NotYourShift);
+        }
+
+        // 3. Pågår skiftet? Ett skift som har slutat eller inte har börjat kan inte lämnas över (beslut 45).
+        //    Frågan ställs till entiteten, som äger regeln för när ett skift pågår.
+        if (!shift.IsOngoingAt(utcNow))
+        {
+            throw new DomainException("Skiftet pågår inte just nu. Bara ett pågående skift kan lämnas över.");
+        }
+
+        // 4. Ett skift lämnas över en gång. Då finns det en enda tid för överlämningen,
+        //    och mätvärdet "kvitterad inom 30 minuter" går att räkna på.
+        if (await _handovers.ExistsForShiftAsync(shiftId))
+        {
+            throw new DomainException(AlreadyHandedOver);
+        }
+
+        // 5. Alla öppna problem på arbetsplatsen följer med. Listan hämtas här och kommer aldrig från anropet,
+        //    så det finns inget sätt att lämna ute ett problem, inte ens med ett anrop förbi appen (KF-7).
+        //    Finns inga öppna problem blir listan tom, och då räcker kommentaren (US-2.1, tredje kriteriet).
+        var openIssues = await _issues.GetOpenByWorkplaceAsync(shift.WorkplaceId);
+        var openIssueIds = openIssues.Select(issue => issue.Id);
+
+        // 6. Mottagaren är nästa skift på arbetsplatsen: det som börjar när det här slutar, eller närmast därefter.
+        //    Är inget nästa skift inlagt blir svaret null, och överlämningen sparas ändå (UC-3, felflöde 5a).
+        var nextShiftId = await _shifts.GetNextShiftIdAsync(shift.WorkplaceId, shift.EndsAt);
+
+        // 7. Skapa överlämningen. Konstruktorn kräver en kommentar och kastar DomainException om den saknas.
+        //    Vem som lämnar över kommer från token och tiden från servern.
+        var handover = new Handover(shiftId, nextShiftId, user.Id, request.Comment ?? "", utcNow, openIssueIds);
+
+        // Först här sparas något: överlämningen och listan med problem, i en transaktion.
+        await _handovers.AddAsync(handover);
+
+        return handover.Id;
+    }
+
+    // Hämtar skiftet som användaren har just nu (UC-3, förvillkoret "har ett pågående skift").
+    // Svaret är null om skiftledaren inte har något skift vid tidpunkten. Det är inget fel:
+    // hen är ledig, eller skiftet har redan slutat.
+    // Kastar ForbiddenException för alla andra roller än skiftledare (behörighetsmatrisen i Del A).
+    // "utcNow" skickas in i stället för att läsas från klockan här, så att metoden går att testa med en fast tid.
+    public async Task<OngoingShift?> GetMyShiftAsync(CurrentUser user, DateTime utcNow)
+    {
+        // Rollen står i token, så kontrollen kräver ingen fråga till databasen.
+        if (user.Role != UserRole.ShiftLeader)
+        {
+            throw new ForbiddenException(OnlyShiftLeaders);
+        }
+
+        // Vems skift det gäller kommer från token, aldrig från anropet. Det finns inget id att byta ut.
+        return await _shifts.GetOngoingForLeaderAsync(user.Id, utcNow);
+    }
+}

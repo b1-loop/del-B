@@ -6,6 +6,7 @@ using Microsoft.IdentityModel.Tokens;
 using Serviceloggen.Api.ErrorHandling;
 using Serviceloggen.Application.Abstractions;
 using Serviceloggen.Application.Auth;
+using Serviceloggen.Application.Handovers;
 using Serviceloggen.Application.Issues;
 using Serviceloggen.Application.Workplaces;
 using Serviceloggen.Infrastructure;
@@ -53,6 +54,7 @@ builder.Services.AddScoped<LoginService>();
 builder.Services.AddScoped<WorkplaceAccess>();
 builder.Services.AddScoped<IssueService>();
 builder.Services.AddScoped<WorkplaceService>();
+builder.Services.AddScoped<HandoverService>();
 
 // Validatorn för formuläret "Logga problem". Den som ber om kontraktet IValidator<LogIssueRequest>
 // får vår LogIssueRequestValidator. Vi har en enda validator, så den registreras för hand här

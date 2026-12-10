@@ -191,6 +191,12 @@ a.btn {
   font-size: 0.88rem;
 }
 
+/* Samma ruta för ett besked om att något har gått bra, t.ex. att skiftet är överlämnat.
+   Kanten är grön i stället för röd, eftersom rött betyder varning. */
+.notice.done {
+  border-left-color: var(--green);
+}
+
 /* Felet under ett fält, t.ex. "Plats måste anges." */
 .field-error {
   color: var(--red);
@@ -398,4 +404,14 @@ a.card:focus-visible {
 /* Kommentarsformuläret under historiken på ett problem. Avståndet uppåt skiljer det från historikens sista rad. */
 .comment-form {
   margin-top: 18px;
+}
+
+/* Listan över problem som följer med i en överlämning. Den har vanliga punkter och är ingen lista av kort:
+   raderna går inte att trycka på, eftersom det inte finns något att välja. */
+.handover-list {
+  margin: 0;
+  padding-left: 1.2em;
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
 }

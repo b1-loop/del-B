@@ -79,6 +79,19 @@ public class IssueService
             request.Description!,
             utcNow);
 
+        // 6. Har samma plats loggats förut? Då märks problemet som återkommande (KF-6).
+        //    Kandidaterna är problem på samma arbetsplats och i samma kategori de senaste 30 dagarna.
+        //    Om någon av dem är samma plats avgör Issue, som vet att "hytt  7312" och "Hytt 7312" är samma.
+        //    Frågan ställs innan det nya problemet sparas, så att det inte hittar sig självt.
+        var since = utcNow.AddDays(-Issue.RecurrenceWindowDays);
+        var earlierLocations = await _issues.GetLocationsLoggedSinceAsync(workplaceId, categoryId, since);
+
+        // Any svarar sant om minst en av platserna uppfyller villkoret.
+        if (earlierLocations.Any(issue.IsAtSameLocationAs))
+        {
+            issue.MarkAsRecurring();
+        }
+
         await _issues.AddAsync(issue);
 
         // Databasen har nu delat ut ett id, som den som anropade behöver för att kunna visa problemet.

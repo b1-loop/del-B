@@ -170,6 +170,17 @@ function LogIssueForm({ workplaceId }: { workplaceId: number }) {
             <FieldError messages={fieldErrors.categoryId} />
           </label>
 
+          {/* Hänvisningen till säkerhetsrapporteringen (US-1.2, KF-9). Den står direkt under kategorivalet
+              och syns alltid, innan något är valt eller sparat, så att en säkerhetsfråga inte loggas här av misstag.
+              role="note" talar om för en skärmläsare att det är en upplysning som hör till formuläret.
+              Texten nämner inget särskilt system vid namn, eftersom caset är påhittat. */}
+          <p className="notice" role="note">
+            {/* Varningstecknet är bara dekoration. aria-hidden gör att en skärmläsare hoppar över det. */}
+            <span aria-hidden="true">⚠ </span>
+            <b>Säkerhetsfrågor loggas inte här.</b> Använd den vanliga säkerhetsrapporteringen. Är du osäker, fråga
+            skiftledaren.
+          </p>
+
           <label>
             Plats
             <input

@@ -1,4 +1,4 @@
-# CI för Serviceloggen: bygger och testar backend, och lintar och bygger frontend.
+# CI för Serviceloggen: bygger och testar backend, och lintar, testar och bygger frontend.
 # Syftet är att ingen ändring ska komma in i main utan att ha byggts och testats.
 
 # Namnet som visas på fliken Actions och på varje PR.
@@ -47,7 +47,9 @@ jobs:
         run: dotnet test backend/Serviceloggen.sln --no-build --configuration Release
 
   frontend:
-    # Namnet som visas i listan över kontroller på PR:en.
+    # Namnet som visas i listan över kontroller på PR:en. Jobbet kör numera också frontendens tester,
+    # men namnet är detsamma som förut: skyddet på main kräver en kontroll med exakt det här namnet,
+    # och ett nytt namn hade gjort att ingen PR gick att merga förrän skyddet ändrades.
     name: Linta och bygg frontend
     runs-on: ubuntu-latest
 
@@ -78,6 +80,13 @@ jobs:
       # Lintern läser koden och letar efter vanliga misstag.
       - name: Linta
         run: npm run lint
+
+      # Kör frontendens tester med Vitest ("vitest run": en gång, och sedan avslutas kommandot).
+      # Ett rött test gör att steget, och därmed jobbet, blir rött.
+      # Datorn hos GitHub går på UTC och inte på svensk tid. Testerna för tider ska bli gröna ändå,
+      # eftersom appen har tidszonen fast satt till Sverige.
+      - name: Kör testerna
+        run: npm test
 
       # Bygget kör först TypeScripts typkontroll och paketerar sedan appen.
       # Ett typfel gör att steget, och därmed jobbet, blir rött.

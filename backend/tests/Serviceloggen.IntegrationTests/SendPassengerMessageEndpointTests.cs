@@ -33,6 +33,7 @@ public class SendPassengerMessageEndpointTests : IAsyncLifetime
     private int _endedDepartureId;
     private int _neighbourDepartureId;
     private string _ongoingPublicCode = "";
+    private int _shipId;
 
     public SendPassengerMessageEndpointTests(ApiFactory factory)
     {
@@ -75,6 +76,7 @@ public class SendPassengerMessageEndpointTests : IAsyncLifetime
         }
 
         var shipId = leader.WorkplaceId!.Value;
+        _shipId = shipId;
         var utcNow = DateTime.UtcNow;
         var ongoing = await db.Departures.SingleAsync(departure => departure.ShipId == shipId && departure.ArrivesAt > utcNow);
         _ongoingDepartureId = ongoing.Id;
@@ -159,6 +161,18 @@ public class SendPassengerMessageEndpointTests : IAsyncLifetime
         var response = await leader.PostAsJsonAsync($"/api/departures/{_ongoingDepartureId}/messages", Message(new string('b', 200)));
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
+    // Arbetsplatsens översikt lämnar ut den pågående avgångens publika kod,
+    // så att appen kan länka till passagerarsidan ("Se som passagerare" i wireframe V7).
+    [Fact]
+    public async Task GetWorkplace_ShipWithOngoingDeparture_IncludesThePublicCode()
+    {
+        var leader = await _factory.CreateClientForAsync(LeaderNumber);
+
+        var overview = await leader.GetFromJsonAsync<JsonElement>($"/api/workplaces/{_shipId}");
+
+        Assert.Equal(_ongoingPublicCode, overview.GetProperty("ongoingDeparture").GetProperty("publicCode").GetString());
     }
 
     // ---- US-4.1, andra kriteriet, och MB-5: tomt eller för långt sparas inte, och svaret säger varför ----

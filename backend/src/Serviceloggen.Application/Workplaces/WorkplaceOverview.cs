@@ -17,4 +17,6 @@ public record WorkplaceOverview(
     OngoingDeparture? OngoingDeparture);
 
 // En pågående avgång, med det som rubriken behöver. Tiderna är i UTC.
-public record OngoingDeparture(int Id, DateTime DepartsAt, DateTime ArrivesAt);
+// PublicCode är koden i adressen till passagerarsidan. Appen använder den för länken "Se som passagerare" (wireframe V7).
+// Koden är inte hemlig för personalen: det är samma kod som passagerarna får i sin länk.
+public record OngoingDeparture(int Id, DateTime DepartsAt, DateTime ArrivesAt, string PublicCode);

@@ -50,6 +50,11 @@ public static class LoginRateLimit
                 context.HttpContext.Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString();
             }
 
+            // Samma svar används för båda taken, men rubriken ska stämma med det som nekades.
+            // Vilken regel som gällde står på den endpoint som anropet var på väg till.
+            var policy = context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName;
+            var title = policy == PolicyName ? "För många inloggningsförsök" : "För många anrop";
+
             var problemDetails = context.HttpContext.RequestServices.GetRequiredService<IProblemDetailsService>();
 
             await problemDetails.TryWriteAsync(new ProblemDetailsContext
@@ -58,7 +63,7 @@ public static class LoginRateLimit
                 ProblemDetails = new ProblemDetails
                 {
                     Status = StatusCodes.Status429TooManyRequests,
-                    Title = "För många inloggningsförsök",
+                    Title = title,
                     Detail = "Vänta en minut och försök igen."
                 }
             });
@@ -66,7 +71,8 @@ public static class LoginRateLimit
     }
 
     // Avgör vem avsändaren är, alltså vilket fack försöket ska räknas i.
-    private static string SenderOf(HttpContext httpContext)
+    // Metoden är "internal", alltså synlig i hela Api-projektet, eftersom taket för den publika sidan räknar avsändare på samma sätt.
+    internal static string SenderOf(HttpContext httpContext)
     {
         var configuration = httpContext.RequestServices.GetRequiredService<IConfiguration>();
         var proxyKeyIsRequired = !string.IsNullOrWhiteSpace(configuration["Proxy:Key"]);

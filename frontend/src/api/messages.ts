@@ -23,3 +23,27 @@ export type SentMessage = {
 export function sendPassengerMessage(departureId: number, text: string, visibleFor: MessageDuration): Promise<SentMessage> {
   return api<SentMessage>(`/departures/${departureId}/messages`, { method: 'POST', body: { text, visibleFor } })
 }
+
+// Det passagerarsidan visar. Speglar backendens PublicDepartureMessages och PublicMessage.
+// Här finns inga id-nummer och inga namn: API:t lämnar inte ut dem (MB-4).
+export type PublicMessage = {
+  text: string
+  // När meddelandet skickades, som text i UTC.
+  sentAt: string
+}
+
+export type PublicDepartureMessages = {
+  routeName: string
+  // När fartyget avgick, som text i UTC.
+  departsAt: string
+  // De aktiva meddelandena, nyast först. API:t har redan sorterat dem och tagit bort de som har gått ut.
+  messages: PublicMessage[]
+}
+
+// Hämtar de aktiva meddelandena för avgången med en viss publik kod (US-4.2). Kräver ingen inloggning.
+// encodeURIComponent gör om tecken som / och ? i koden, så att en konstig adress inte kan peka om anropet
+// till någon annan del av API:t.
+// Ger 404 (ett ApiError) om koden inte finns, och 429 om samma avsändare har gjort för många anrop.
+export function getPublicMessages(publicCode: string): Promise<PublicDepartureMessages> {
+  return api<PublicDepartureMessages>(`/public/departures/${encodeURIComponent(publicCode)}/messages`, { anonymous: true })
+}

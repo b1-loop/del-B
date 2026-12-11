@@ -135,7 +135,11 @@ builder.Services.AddAuthorization(options =>
 builder.Services.AddProblemDetails();
 
 // Taket för inloggningsförsök per avsändare. Reglerna står i LoginRateLimit.
-builder.Services.AddRateLimiter(options => LoginRateLimit.Configure(options, builder.Configuration));
+builder.Services.AddRateLimiter(options =>
+{
+    LoginRateLimit.Configure(options, builder.Configuration);
+    PublicPageRateLimit.AddPolicy(options, builder.Configuration);
+});
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 
 // Bygger den färdiga appen. Efter den här raden går det inte att registrera fler tjänster.

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Serviceloggen.Application.Abstractions;
+using Serviceloggen.Application.Messages;
 using Serviceloggen.Domain.Entities;
 
 namespace Serviceloggen.Infrastructure.Persistence.Repositories;
@@ -24,6 +25,28 @@ public class PassengerMessageRepository : IPassengerMessageRepository
         return await _db.Departures
             .AsNoTracking()
             .SingleOrDefaultAsync(departure => departure.Id == departureId);
+    }
+
+    // Hämtar det passagerarsidan behöver om avgången med en viss publik kod: id, ruttens namn och avgångstiden.
+    // Koden jämförs exakt. Kolumnen har ett unikt index, så frågan är snabb och ger högst en rad.
+    public async Task<PublicDeparture?> GetPublicDepartureAsync(string publicCode)
+    {
+        // "join" kopplar ihop avgången med sin rutt, så att ruttens namn kan hämtas i samma fråga.
+        return await (
+            from departure in _db.Departures
+            join route in _db.Routes on departure.RouteId equals route.Id
+            where departure.PublicCode == publicCode
+            select new PublicDeparture(departure.Id, route.Name, departure.DepartsAt))
+            .SingleOrDefaultAsync();
+    }
+
+    // Hämtar alla meddelanden för en avgång. Här filtreras ingenting bort: vilka som visas avgör tjänsten.
+    public async Task<IReadOnlyList<PassengerMessage>> GetByDepartureAsync(int departureId)
+    {
+        return await _db.PassengerMessages
+            .AsNoTracking()
+            .Where(message => message.DepartureId == departureId)
+            .ToListAsync();
     }
 
     // Sparar ett nytt meddelande. När SaveChangesAsync är klar har databasen gett meddelandet dess id.

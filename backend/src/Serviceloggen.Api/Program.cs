@@ -9,6 +9,7 @@ using Serviceloggen.Application.Abstractions;
 using Serviceloggen.Application.Auth;
 using Serviceloggen.Application.Handovers;
 using Serviceloggen.Application.Issues;
+using Serviceloggen.Application.Messages;
 using Serviceloggen.Application.Metrics;
 using Serviceloggen.Application.Patterns;
 using Serviceloggen.Application.Workplaces;
@@ -76,6 +77,7 @@ builder.Services.AddScoped<WorkplaceService>();
 builder.Services.AddScoped<HandoverService>();
 builder.Services.AddScoped<PatternService>();
 builder.Services.AddScoped<MetricsService>();
+builder.Services.AddScoped<PassengerMessageService>();
 
 // Validatorn för formuläret "Logga problem". Den som ber om kontraktet IValidator<LogIssueRequest>
 // får vår LogIssueRequestValidator. Vi har en enda validator, så den registreras för hand här

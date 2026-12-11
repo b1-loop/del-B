@@ -209,9 +209,25 @@ Det här avsnittet skrevs 2026-12-11, efter själva genomgången, när passagera
 
 **Webbläsarprovet** gjordes lokalt mot en tillfällig databas. En skiftledare skickade meddelandet `<script>window.__hacked = 1</script><img src=x onerror="window.__hacked = 1"><b>fet</b>`. På passagerarsidan syntes det tecken för tecken som text. `window.__hacked` var odefinierad, och korten innehöll inga `script`-, `img`- eller `b`-element. Anropet till API:t gick utan token, även från en webbläsare där en skiftledare var inloggad.
 
+**Prov i drift**, gjorda med curl genom appens adress samma dag, efter driftsättningen:
+
+| Prov | Resultat |
+|---|---|
+| Okänd kod | 404, "Avgången hittades inte" |
+| Ett id-nummer i stället för en kod | 404 |
+| Direkt mot API:ts adress, förbi appen | 403 |
+| Riktig kod, utan token | 200, med fälten `routeName`, `departsAt` och `messages` |
+| 70 anrop i följd från samma avsändare | 55 fick 404, sedan 15 fick 429 |
+| Svaret över taket | 429, "För många anrop", `Retry-After: 60` |
+| Inloggning medan det publika taket var nått | 200 |
+
+Taket slog till på anrop 56 i serien. Några anrop till samma endpoint hade gjorts strax innan, så summan stämmer med 60 inom ett par anrop. Exakt hur många som föll i samma minut räknades inte. Att inloggningen gick igenom visar att de två taken räknas var för sig.
+
+**Att ta bort ett meddelande** (US-4.3) lades till direkt efteråt. `DELETE /api/messages/{id}` är API:ts enda DELETE och kräver skiftledare på meddelandets fartyg. Den raderar ingenting: raden märks som borttagen. Ett test frågar API:t vilka endpoints som finns och blir rött om en annan DELETE läggs till.
+
 **Det som inte är visat:**
 
-- **Proven är inte gjorda i drift.** Det här avsnittet skrevs före driftsättningen. Taket och 404-svaret provas med curl när ändringen är ute.
+- **Sidan med ett riktigt meddelande är inte provad i drift.** Det hade lagt ett provmeddelande i driftens data. Det är provat lokalt.
 - **CSP provades inte för sig.** Lokalt körs appen utan nginx, så där var det bara React som stoppade skriptet. Rubriken finns i drift sedan fynd 2.
 - **Taket räknas per API-process**, i minnet, som inloggningstaket.
 - **Flera passagerare kan dela adress** genom fartygets nät. Då delar de också på de 60 anropen. Talet är inte mätt mot verklig användning.

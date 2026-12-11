@@ -29,7 +29,10 @@ var builder = WebApplication.CreateBuilder(args);
 // och svaren ändras inte om någon byter ordning på värdena i en enum.
 builder.Services
     .AddControllers()
-    .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+    .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()))
+    // Bestämmer svaret när ett anrop inte går att läsa (trasig JSON, fel datatyp, tom kropp).
+    // Utan den här raden svarar ASP.NET på engelska och skriver ut namn på interna klasser. Se InvalidRequestResponse.
+    .ConfigureApiBehaviorOptions(options => options.InvalidModelStateResponseFactory = InvalidRequestResponse.Create);
 
 // Hämtar anslutningssträngen till databasen från inställningarna (user secrets lokalt, miljövariabler i drift).
 // Den innehåller lösenordet och får därför aldrig stå i koden eller i appsettings.json.

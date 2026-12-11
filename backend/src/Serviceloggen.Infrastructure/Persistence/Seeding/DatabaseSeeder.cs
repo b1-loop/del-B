@@ -379,7 +379,7 @@ public class DatabaseSeeder
         // Add lämnar false om värdet redan fanns i samlingen. Då finns avgången i databasen.
         if (existing.Add(departsAt))
         {
-            _db.Departures.Add(new Departure(ship.RouteId, ship.Id, departsAt, arrivesAt));
+            _db.Departures.Add(new Departure(ship.RouteId, ship.Id, departsAt, arrivesAt, Departure.NewPublicCode()));
         }
     }
 

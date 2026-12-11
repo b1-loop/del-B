@@ -63,7 +63,7 @@ public class LogIssueInTerminalTests : IAsyncLifetime
         await db.SaveChangesAsync();
 
         // Fartyget gick för en timme sedan och kommer fram om sex timmar, så avgången pågår under hela testkörningen.
-        var departure = new Departure(route.Id, ship.Id, DateTime.UtcNow.AddHours(-1), DateTime.UtcNow.AddHours(6));
+        var departure = new Departure(route.Id, ship.Id, DateTime.UtcNow.AddHours(-1), DateTime.UtcNow.AddHours(6), Departure.NewPublicCode());
         db.Departures.Add(departure);
 
         var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();

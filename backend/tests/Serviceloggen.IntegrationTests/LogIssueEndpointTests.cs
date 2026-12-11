@@ -61,7 +61,7 @@ public class LogIssueEndpointTests : IAsyncLifetime
 
         // En avgång som gick för en timme sedan och kommer fram om sex timmar. Testdatabasen lever bara
         // medan testerna körs, så avgången pågår säkert under hela körningen.
-        var departure = new Departure(route.Id, ship.Id, DateTime.UtcNow.AddHours(-1), DateTime.UtcNow.AddHours(6));
+        var departure = new Departure(route.Id, ship.Id, DateTime.UtcNow.AddHours(-1), DateTime.UtcNow.AddHours(6), Departure.NewPublicCode());
         db.Departures.Add(departure);
 
         var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();

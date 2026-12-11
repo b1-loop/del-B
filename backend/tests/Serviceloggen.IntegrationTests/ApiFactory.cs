@@ -43,6 +43,7 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         // Taket för inloggningsförsök höjs så att det aldrig nås. Alla tester kommer från samma avsändare
         // och loggar in hundratals gånger på en minut. Taket självt testas i LoginRateLimitTests, med ett eget lågt värde.
         builder.UseSetting("LoginRateLimit:AttemptsPerMinute", "100000");
+        builder.UseSetting("PublicRateLimit:RequestsPerMinute", "100000");
 
         // En ny, slumpad JWT-nyckel för varje testkörning. Ingen nyckel behöver då stå i koden,
         // och en token från testerna fungerar aldrig mot något annat API.

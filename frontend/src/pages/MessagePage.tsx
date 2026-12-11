@@ -194,6 +194,13 @@ function MessageForm({ workplaceId }: { workplaceId: number }) {
               <button className="btn" type="submit" disabled={isSending}>
                 {isSending ? 'Skickar…' : 'Skicka'}
               </button>
+
+              {/* Länken från wireframen: avgångens publika sida, så som passagerarna ser den (US-4.2).
+                  Den öppnas i en ny flik, så att det som står i formuläret ligger kvar.
+                  rel="noreferrer" gör att den nya fliken inte får veta vilken sida länken kom ifrån. */}
+              <a className="text-link" href={`/resa/${departure.publicCode}`} target="_blank" rel="noreferrer">
+                Se som passagerare
+              </a>
             </form>
           )}
         </>

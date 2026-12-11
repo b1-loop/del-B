@@ -12,6 +12,8 @@ export type OngoingDeparture = {
   id: number
   departsAt: string
   arrivesAt: string
+  // Koden i adressen till passagerarsidan, /resa/{kod}.
+  publicCode: string
 }
 
 // Svaret från GET /api/workplaces/{id}: det som rubriken i vyn med öppna problem visar.

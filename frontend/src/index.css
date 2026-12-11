@@ -571,3 +571,17 @@ a.card:focus-visible {
   font-family: var(--mono);
   font-size: 0.78rem;
 }
+
+/* Ett meddelande på passagerarsidan (wireframe V8). Det använder kortet från problemlistan,
+   men kanten har accentfärgen: rött betyder "öppet problem", och ett meddelande är bara information. */
+.card.message {
+  border-left-color: var(--accent);
+}
+
+/* Texten i meddelandet. pre-wrap behåller radbrytningar som skiftledaren har skrivit,
+   och overflow-wrap bryter ett mycket långt ord så att det inte sticker ut ur kortet på en smal telefon. */
+.card.message p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

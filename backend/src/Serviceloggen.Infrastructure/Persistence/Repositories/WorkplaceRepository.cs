@@ -43,7 +43,7 @@ public class WorkplaceRepository : IWorkplaceRepository
                 && departure.DepartsAt <= utcNow
                 && utcNow < departure.ArrivesAt)
             .OrderBy(departure => departure.DepartsAt)
-            .Select(departure => new OngoingDeparture(departure.Id, departure.DepartsAt, departure.ArrivesAt))
+            .Select(departure => new OngoingDeparture(departure.Id, departure.DepartsAt, departure.ArrivesAt, departure.PublicCode))
             .FirstOrDefaultAsync();
 
         return new WorkplaceOverview(workplace.Id, workplace.Name, workplace.Type, workplace.RouteName, ongoingDeparture);

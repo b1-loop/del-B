@@ -45,6 +45,9 @@ type ApiOptions = {
   method?: 'GET' | 'POST'
   // Det som ska skickas. Görs om till JSON.
   body?: unknown
+  // Sant för anrop till den publika delen av API:t. Då skickas ingen token med, även om någon är inloggad:
+  // en token ska inte skickas dit den inte behövs.
+  anonymous?: boolean
 }
 
 // Visas när servern inte svarar, oavsett om det beror på nätet eller på att API:t är nere.
@@ -90,7 +93,7 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
   const headers: Record<string, string> = {}
 
   // Finns en token skickas den med. API:t läser den och vet då vem som anropar.
-  const token = getToken()
+  const token = options.anonymous ? null : getToken()
   if (token) {
     headers.Authorization = `Bearer ${token}`
   }

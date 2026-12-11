@@ -403,7 +403,7 @@ public class IssueServiceTests
     // Hjälpmetod: lägger in fartyget med en pågående avgång och terminalen utan.
     private void AddShipAtSeaAndTerminal()
     {
-        var departure = new OngoingDeparture(OngoingDepartureId, Now.AddHours(-1), Now.AddHours(13));
+        var departure = new OngoingDeparture(OngoingDepartureId, Now.AddHours(-1), Now.AddHours(13), "abcd2345");
         _workplaces.AddOverview(new WorkplaceOverview(ShipId, "M/S Nordvåg", WorkplaceType.Ship, "Göteborg–Kiel", departure));
         _workplaces.AddOverview(new WorkplaceOverview(TerminalId, "Terminal Göteborg", WorkplaceType.Terminal, "Göteborg–Kiel", OngoingDeparture: null));
     }

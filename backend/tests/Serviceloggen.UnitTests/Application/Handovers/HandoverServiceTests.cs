@@ -275,9 +275,9 @@ public class HandoverServiceTests
             new[] { new HandoverIssueItem(100, "Hytt 7312", "Hytt", IsRecurring: true, IssueStatus.Open) });
         _handovers.AddPending(MajaId, waiting);
 
-        var pending = await _service.GetPendingAsync(Maja);
+        var pending = await _service.GetPendingAsync(Maja, Noon);
 
-        Assert.Same(waiting, Assert.Single(pending));
+        Assert.Equal(waiting, Assert.Single(pending));
     }
 
     // Frågan ställs för den som står i token, med hens arbetsplats. Anton får inte det som väntar på Maja.
@@ -286,17 +286,44 @@ public class HandoverServiceTests
     {
         _handovers.AddPending(MajaId, new HandoverDetails(7, "Anton", Noon, "Till Maja.", null, null, []));
 
-        var pending = await _service.GetPendingAsync(Anton);
+        var pending = await _service.GetPendingAsync(Anton, Noon);
 
         Assert.Empty(pending);
         Assert.Equal((AntonId, (int?)ShipId), Assert.Single(_handovers.PendingRequests));
+    }
+
+    // US-2.3: en överlämning som har väntat i mer än 30 minuter märks som försenad. En nyare gör det inte.
+    [Fact]
+    public async Task GetPending_MarksHandoversOlderThanThirtyMinutesAsOverdue()
+    {
+        _handovers.AddPending(MajaId, new HandoverDetails(7, "Anton", Noon.AddMinutes(-31), "Gammal.", null, null, []));
+        _handovers.AddPending(MajaId, new HandoverDetails(8, "Anton", Noon.AddMinutes(-10), "Ny.", null, null, []));
+
+        var pending = await _service.GetPendingAsync(Maja, Noon);
+
+        Assert.True(pending.Single(handover => handover.Id == 7).IsOverdue);
+        Assert.False(pending.Single(handover => handover.Id == 8).IsOverdue);
+    }
+
+    // Den som lämnade över ser samma sak på sina egna: försenad om mottagaren inte har kvitterat efter 30 minuter,
+    // men aldrig försenad när den väl är kvitterad.
+    [Fact]
+    public async Task GetSent_MarksOnlyUnacknowledgedOldHandoversAsOverdue()
+    {
+        _handovers.AddSent(AntonId, new HandoverDetails(7, "Anton", Noon.AddHours(-2), "Okvitterad.", null, null, []));
+        _handovers.AddSent(AntonId, new HandoverDetails(8, "Anton", Noon.AddHours(-3), "Kvitterad sent.", "Maja", Noon.AddHours(-1), []));
+
+        var sent = await _service.GetSentAsync(Anton, Noon);
+
+        Assert.True(sent.Single(handover => handover.Id == 7).IsOverdue);
+        Assert.False(sent.Single(handover => handover.Id == 8).IsOverdue);
     }
 
     // Inget väntar: svaret är en tom lista, inte ett fel.
     [Fact]
     public async Task GetPending_NothingWaiting_ReturnsEmptyList()
     {
-        Assert.Empty(await _service.GetPendingAsync(Maja));
+        Assert.Empty(await _service.GetPendingAsync(Maja, Noon));
     }
 
     // Behörighetsmatrisen: bara skiftledare kvitterar. Personal, ruttansvarig och admin nekas
@@ -311,7 +338,7 @@ public class HandoverServiceTests
         _handovers.AddPending(MajaId, new HandoverDetails(7, "Anton", Noon, "Till Maja.", null, null, []));
         var user = new CurrentUser(MajaId, role, workplaceId);
 
-        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetPendingAsync(user));
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetPendingAsync(user, Noon));
 
         Assert.Empty(_handovers.PendingRequests);
     }
@@ -325,7 +352,7 @@ public class HandoverServiceTests
         var acknowledged = new HandoverDetails(7, "Anton", Noon, "Tekniker kommer 06:00.", "Maja", Noon.AddMinutes(10), []);
         _handovers.AddSent(AntonId, acknowledged);
 
-        var sent = await _service.GetSentAsync(Anton);
+        var sent = await _service.GetSentAsync(Anton, Noon);
 
         var handover = Assert.Single(sent);
         Assert.Equal("Maja", handover.AcknowledgedByName);
@@ -338,7 +365,7 @@ public class HandoverServiceTests
     {
         _handovers.AddSent(AntonId, new HandoverDetails(7, "Anton", Noon, "Från Anton.", null, null, []));
 
-        var sent = await _service.GetSentAsync(Maja);
+        var sent = await _service.GetSentAsync(Maja, Noon);
 
         Assert.Empty(sent);
         Assert.Equal((MajaId, 5), Assert.Single(_handovers.SentRequests));
@@ -355,7 +382,7 @@ public class HandoverServiceTests
         _handovers.AddSent(AntonId, new HandoverDetails(7, "Anton", Noon, "Från Anton.", null, null, []));
         var user = new CurrentUser(AntonId, role, workplaceId);
 
-        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetSentAsync(user));
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetSentAsync(user, Noon));
 
         Assert.Empty(_handovers.SentRequests);
     }

@@ -27,7 +27,7 @@ public class HandoversController : ControllerBase
     [HttpGet("pending")]
     public async Task<IActionResult> GetPending()
     {
-        var pending = await _handoverService.GetPendingAsync(User.ToCurrentUser());
+        var pending = await _handoverService.GetPendingAsync(User.ToCurrentUser(), DateTime.UtcNow);
 
         return Ok(pending);
     }
@@ -40,7 +40,7 @@ public class HandoversController : ControllerBase
     [HttpGet("sent")]
     public async Task<IActionResult> GetSent()
     {
-        var sent = await _handoverService.GetSentAsync(User.ToCurrentUser());
+        var sent = await _handoverService.GetSentAsync(User.ToCurrentUser(), DateTime.UtcNow);
 
         return Ok(sent);
     }

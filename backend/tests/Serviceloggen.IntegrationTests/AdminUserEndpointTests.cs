@@ -13,7 +13,7 @@ namespace Serviceloggen.IntegrationTests;
 // Testar /api/admin/users och /api/admin/workplaces genom hela kedjan (#85).
 //
 // Klassen har en egen rutt, "Testrutt Konton", med fartyget "M/S Testkonton" och terminalen "Terminal Testkonton".
-// Admin är seed-datans konto 9001. Varje test lägger in användare med egna anställningsnummer (77xx),
+// Admin är seed-datans konto 9001. Varje test lägger in användare med egna anställningsnummer (66xx),
 // så att testerna inte krockar med varandra.
 [Collection(ApiCollection.Name)]
 public class AdminUserEndpointTests : IAsyncLifetime
@@ -86,18 +86,18 @@ public class AdminUserEndpointTests : IAsyncLifetime
     {
         var admin = await _factory.CreateClientForAsync(AdminNumber);
 
-        var response = await admin.PostAsJsonAsync("/api/admin/users", NewUser("7701"));
+        var response = await admin.PostAsJsonAsync("/api/admin/users", NewUser("6601"));
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         var password = body.GetProperty("password").GetString()!;
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        Assert.Equal("7701", body.GetProperty("user").GetProperty("employeeNumber").GetString());
+        Assert.Equal("6601", body.GetProperty("user").GetProperty("employeeNumber").GetString());
         Assert.Equal("Staff", body.GetProperty("user").GetProperty("role").GetString());
         Assert.Equal("M/S Testkonton", body.GetProperty("user").GetProperty("workplaceName").GetString());
         Assert.Matches("^[a-z2-9]{4}(-[a-z2-9]{4}){3}$", password);
 
         // Den nya användaren loggar in och ser sin egen arbetsplats, men inte en annan.
-        var login = await LoginAsync("7701", password);
+        var login = await LoginAsync("6601", password);
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
 
         var client = _factory.CreateClient();
@@ -107,7 +107,7 @@ public class AdminUserEndpointTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/admin/users")).StatusCode);
 
         // Ett annat lösenord går inte.
-        Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync("7701", password + "x")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync("6601", password + "x")).StatusCode);
     }
 
     // I databasen finns bara hashen. Lösenordet står inte i någon kolumn.
@@ -115,10 +115,10 @@ public class AdminUserEndpointTests : IAsyncLifetime
     public async Task Create_StoresOnlyAHashOfThePassword()
     {
         var admin = await _factory.CreateClientForAsync(AdminNumber);
-        var body = await (await admin.PostAsJsonAsync("/api/admin/users", NewUser("7702"))).Content.ReadFromJsonAsync<JsonElement>();
+        var body = await (await admin.PostAsJsonAsync("/api/admin/users", NewUser("6602"))).Content.ReadFromJsonAsync<JsonElement>();
         var password = body.GetProperty("password").GetString()!;
 
-        var saved = await FindUserAsync("7702");
+        var saved = await FindUserAsync("6602");
 
         Assert.NotNull(saved);
         Assert.NotEqual(password, saved.PasswordHash);
@@ -132,7 +132,7 @@ public class AdminUserEndpointTests : IAsyncLifetime
     {
         var admin = await _factory.CreateClientForAsync(AdminNumber);
 
-        var response = await admin.PostAsJsonAsync("/api/admin/users", NewUser("7703"));
+        var response = await admin.PostAsJsonAsync("/api/admin/users", NewUser("6603"));
 
         Assert.True(response.Headers.CacheControl?.NoStore);
     }
@@ -143,10 +143,10 @@ public class AdminUserEndpointTests : IAsyncLifetime
     {
         var admin = await _factory.CreateClientForAsync(AdminNumber);
 
-        var response = await admin.PostAsJsonAsync("/api/admin/users", new { employeeNumber = "7704", name = "Terminal Ledare", role = "ShiftLeader", workplaceId = _terminalId });
+        var response = await admin.PostAsJsonAsync("/api/admin/users", new { employeeNumber = "6604", name = "Terminal Ledare", role = "ShiftLeader", workplaceId = _terminalId });
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        var saved = await FindUserAsync("7704");
+        var saved = await FindUserAsync("6604");
         Assert.Equal(UserRole.ShiftLeader, saved!.Role);
         Assert.Equal(_terminalId, saved.WorkplaceId);
     }
@@ -157,13 +157,13 @@ public class AdminUserEndpointTests : IAsyncLifetime
     {
         var admin = await _factory.CreateClientForAsync(AdminNumber);
 
-        var response = await admin.PostAsJsonAsync("/api/admin/users", new { employeeNumber = "7705", name = "Eget Lösenord", role = "Staff", workplaceId = _shipId, password = "Mitt-Eget-123", passwordHash = "Mitt-Eget-123", id = 1 });
+        var response = await admin.PostAsJsonAsync("/api/admin/users", new { employeeNumber = "6605", name = "Eget Lösenord", role = "Staff", workplaceId = _shipId, password = "Mitt-Eget-123", passwordHash = "Mitt-Eget-123", id = 1 });
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         Assert.NotEqual("Mitt-Eget-123", body.GetProperty("password").GetString());
         Assert.NotEqual(1, body.GetProperty("user").GetProperty("id").GetInt32());
-        Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync("7705", "Mitt-Eget-123")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync("6605", "Mitt-Eget-123")).StatusCode);
     }
 
     // ---- Andra kriteriet: anställningsnumret finns redan ----
@@ -172,10 +172,10 @@ public class AdminUserEndpointTests : IAsyncLifetime
     public async Task Create_EmployeeNumberAlreadyExists_Returns409AndLeavesTheFirstUserUntouched()
     {
         var admin = await _factory.CreateClientForAsync(AdminNumber);
-        var first = await (await admin.PostAsJsonAsync("/api/admin/users", NewUser("7706", name: "Första"))).Content.ReadFromJsonAsync<JsonElement>();
+        var first = await (await admin.PostAsJsonAsync("/api/admin/users", NewUser("6606", name: "Första"))).Content.ReadFromJsonAsync<JsonElement>();
         var before = await CountUsersAsync();
 
-        var second = await admin.PostAsJsonAsync("/api/admin/users", NewUser("7706", role: "ShiftLeader", name: "Andra"));
+        var second = await admin.PostAsJsonAsync("/api/admin/users", NewUser("6606", role: "ShiftLeader", name: "Andra"));
         var problem = await second.Content.ReadFromJsonAsync<JsonElement>();
 
         Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
@@ -184,10 +184,10 @@ public class AdminUserEndpointTests : IAsyncLifetime
         Assert.Equal(before, await CountUsersAsync());
 
         // Det första kontot är orört: samma namn, samma roll, och det första lösenordet gäller fortfarande.
-        var saved = await FindUserAsync("7706");
+        var saved = await FindUserAsync("6606");
         Assert.Equal("Första", saved!.Name);
         Assert.Equal(UserRole.Staff, saved.Role);
-        Assert.Equal(HttpStatusCode.OK, (await LoginAsync("7706", first.GetProperty("password").GetString()!)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await LoginAsync("6606", first.GetProperty("password").GetString()!)).StatusCode);
     }
 
     // Seed-datans konton går inte att skriva över, inte heller admins eget.
@@ -212,15 +212,15 @@ public class AdminUserEndpointTests : IAsyncLifetime
         var second = await _factory.CreateClientForAsync(AdminNumber);
 
         var responses = await Task.WhenAll(
-            first.PostAsJsonAsync("/api/admin/users", NewUser("7707")),
-            second.PostAsJsonAsync("/api/admin/users", NewUser("7707")));
+            first.PostAsJsonAsync("/api/admin/users", NewUser("6607")),
+            second.PostAsJsonAsync("/api/admin/users", NewUser("6607")));
 
         var codes = responses.Select(response => response.StatusCode).OrderBy(code => code).ToList();
         Assert.Equal([HttpStatusCode.Created, HttpStatusCode.Conflict], codes);
 
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        Assert.Equal(1, await db.Users.CountAsync(user => user.EmployeeNumber == "7707"));
+        Assert.Equal(1, await db.Users.CountAsync(user => user.EmployeeNumber == "6607"));
     }
 
     // ---- Det som inte går att lägga in ----
@@ -235,16 +235,16 @@ public class AdminUserEndpointTests : IAsyncLifetime
         var cases = new (object Body, string Expected)[]
         {
             (new { name = "Utan Nummer", role = "Staff", workplaceId = _shipId }, "Ange ett anställningsnummer."),
-            (new { employeeNumber = "77", name = "Kort Nummer", role = "Staff", workplaceId = _shipId }, "Anställningsnumret ska vara 4 till 20 siffror."),
-            (new { employeeNumber = "77a8", name = "Bokstav", role = "Staff", workplaceId = _shipId }, "Anställningsnumret ska vara 4 till 20 siffror."),
-            (new { employeeNumber = "7708' OR '1'='1", name = "Injektion", role = "Staff", workplaceId = _shipId }, "Anställningsnumret ska vara 4 till 20 siffror."),
-            (new { employeeNumber = "7708", role = "Staff", workplaceId = _shipId }, "Ange ett namn."),
-            (new { employeeNumber = "7708", name = new string('a', 101), role = "Staff", workplaceId = _shipId }, "Namnet får vara högst 100 tecken."),
-            (new { employeeNumber = "7708", name = "Utan Roll", workplaceId = _shipId }, "Välj en roll."),
-            (new { employeeNumber = "7708", name = "Blir Admin", role = "Admin" }, "Admin kan bara lägga in personal och skiftledare."),
-            (new { employeeNumber = "7708", name = "Blir Ruttansvarig", role = "RouteManager" }, "Admin kan bara lägga in personal och skiftledare."),
-            (new { employeeNumber = "7708", name = "Utan Arbetsplats", role = "Staff" }, "Välj en arbetsplats."),
-            (new { employeeNumber = "7708", name = "Okänd Arbetsplats", role = "Staff", workplaceId = 999999 }, "Välj en arbetsplats.")
+            (new { employeeNumber = "66", name = "Kort Nummer", role = "Staff", workplaceId = _shipId }, "Anställningsnumret ska vara 4 till 20 siffror."),
+            (new { employeeNumber = "66a8", name = "Bokstav", role = "Staff", workplaceId = _shipId }, "Anställningsnumret ska vara 4 till 20 siffror."),
+            (new { employeeNumber = "6608' OR '1'='1", name = "Injektion", role = "Staff", workplaceId = _shipId }, "Anställningsnumret ska vara 4 till 20 siffror."),
+            (new { employeeNumber = "6608", role = "Staff", workplaceId = _shipId }, "Ange ett namn."),
+            (new { employeeNumber = "6608", name = new string('a', 101), role = "Staff", workplaceId = _shipId }, "Namnet får vara högst 100 tecken."),
+            (new { employeeNumber = "6608", name = "Utan Roll", workplaceId = _shipId }, "Välj en roll."),
+            (new { employeeNumber = "6608", name = "Blir Admin", role = "Admin" }, "Admin kan bara lägga in personal och skiftledare."),
+            (new { employeeNumber = "6608", name = "Blir Ruttansvarig", role = "RouteManager" }, "Admin kan bara lägga in personal och skiftledare."),
+            (new { employeeNumber = "6608", name = "Utan Arbetsplats", role = "Staff" }, "Välj en arbetsplats."),
+            (new { employeeNumber = "6608", name = "Okänd Arbetsplats", role = "Staff", workplaceId = 999999 }, "Välj en arbetsplats.")
         };
 
         foreach (var (body, expected) in cases)
@@ -257,7 +257,7 @@ public class AdminUserEndpointTests : IAsyncLifetime
         }
 
         Assert.Equal(before, await CountUsersAsync());
-        Assert.Null(await FindUserAsync("7708"));
+        Assert.Null(await FindUserAsync("6608"));
     }
 
     // En roll som inte finns får svaret från säkerhetsgenomgången, utan interna detaljer.
@@ -266,13 +266,13 @@ public class AdminUserEndpointTests : IAsyncLifetime
     {
         var admin = await _factory.CreateClientForAsync(AdminNumber);
 
-        var response = await admin.PostAsJsonAsync("/api/admin/users", NewUser("7709", role: "Kapten"));
+        var response = await admin.PostAsJsonAsync("/api/admin/users", NewUser("6609", role: "Kapten"));
         var raw = await response.Content.ReadAsStringAsync();
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("Anropet gick inte att läsa", raw);
         Assert.DoesNotContain("System.", raw);
-        Assert.Null(await FindUserAsync("7709"));
+        Assert.Null(await FindUserAsync("6609"));
     }
 
     // Ett namn med HTML sparas som den text det är. Det är appen som skriver ut det som text och inte som kod.
@@ -281,10 +281,10 @@ public class AdminUserEndpointTests : IAsyncLifetime
     {
         var admin = await _factory.CreateClientForAsync(AdminNumber);
 
-        var response = await admin.PostAsJsonAsync("/api/admin/users", NewUser("7710", name: "<script>alert(1)</script>"));
+        var response = await admin.PostAsJsonAsync("/api/admin/users", NewUser("6610", name: "<script>alert(1)</script>"));
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        Assert.Equal("<script>alert(1)</script>", (await FindUserAsync("7710"))!.Name);
+        Assert.Equal("<script>alert(1)</script>", (await FindUserAsync("6610"))!.Name);
     }
 
     // ---- Tredje kriteriet: listan, utan lösenord ----
@@ -293,13 +293,13 @@ public class AdminUserEndpointTests : IAsyncLifetime
     public async Task GetUsers_Admin_ListsTheUsersWithoutPasswordsOrHashes()
     {
         var admin = await _factory.CreateClientForAsync(AdminNumber);
-        var created = await (await admin.PostAsJsonAsync("/api/admin/users", NewUser("7711"))).Content.ReadFromJsonAsync<JsonElement>();
-        var hash = (await FindUserAsync("7711"))!.PasswordHash;
+        var created = await (await admin.PostAsJsonAsync("/api/admin/users", NewUser("6611"))).Content.ReadFromJsonAsync<JsonElement>();
+        var hash = (await FindUserAsync("6611"))!.PasswordHash;
 
         var raw = await admin.GetStringAsync("/api/admin/users");
         var list = JsonSerializer.Deserialize<JsonElement>(raw).EnumerateArray().ToList();
 
-        var mine = list.Single(item => item.GetProperty("employeeNumber").GetString() == "7711");
+        var mine = list.Single(item => item.GetProperty("employeeNumber").GetString() == "6611");
         Assert.Equal("M/S Testkonton", mine.GetProperty("workplaceName").GetString());
 
         // Admin och ruttansvarig finns med, utan arbetsplats.
@@ -342,7 +342,7 @@ public class AdminUserEndpointTests : IAsyncLifetime
 
         var users = await client.GetAsync("/api/admin/users");
         var workplaces = await client.GetAsync("/api/admin/workplaces");
-        var create = await client.PostAsJsonAsync("/api/admin/users", NewUser("7712"));
+        var create = await client.PostAsJsonAsync("/api/admin/users", NewUser("6612"));
         var raw = await create.Content.ReadAsStringAsync();
 
         Assert.Equal(HttpStatusCode.Forbidden, users.StatusCode);
@@ -351,7 +351,7 @@ public class AdminUserEndpointTests : IAsyncLifetime
         Assert.Contains("Bara admin får lägga in användare.", raw);
         Assert.DoesNotContain("password", raw, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(before, await CountUsersAsync());
-        Assert.Null(await FindUserAsync("7712"));
+        Assert.Null(await FindUserAsync("6612"));
     }
 
     // Den som inte är admin får 403 även för ett nummer som finns, och får alltså inte veta vilka nummer som är upptagna.
@@ -373,7 +373,7 @@ public class AdminUserEndpointTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/admin/users")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/admin/workplaces")).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsJsonAsync("/api/admin/users", NewUser("7713"))).StatusCode);
-        Assert.Null(await FindUserAsync("7713"));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsJsonAsync("/api/admin/users", NewUser("6613"))).StatusCode);
+        Assert.Null(await FindUserAsync("6613"));
     }
 }

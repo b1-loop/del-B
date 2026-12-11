@@ -43,7 +43,8 @@ public static class LoginRateLimit
         // Svaret när taket är nått: samma format (ProblemDetails) och språk som de andra felsvaren.
         options.OnRejected = async (context, cancellationToken) =>
         {
-            // Retry-After talar om hur många sekunder som är kvar tills räknaren nollställs.
+            // Retry-After talar om hur länge avsändaren bör vänta, i sekunder. Värdet kommer från begränsaren.
+            // I våra prov var det alltid 60, alltså hela fönstret, även när en del av minuten redan hade gått.
             if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
             {
                 context.HttpContext.Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString();

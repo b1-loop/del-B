@@ -190,6 +190,32 @@ Genomgången gick inte rakt. Det här blev fel på vägen:
 - **Typsnitten hämtas från Google Fonts.** Varje besökares webbläsare gör ett anrop till en tredje part.
 - **Det här var ingen oberoende granskning.** Samma AI som skrev koden letade efter felen.
 
+## Tillägg: den publika passagerarsidan
+
+Det här avsnittet skrevs 2026-12-11, efter själva genomgången, när passagerarsidan byggdes (US-4.2). Den är appens första yta som går att nå utan inloggning, utöver inloggningen själv.
+
+**Vad som öppnades:** `GET /api/public/departures/{kod}/messages` och sidan `/resa/{kod}`.
+
+**Hoten** kommer från missbruksberättelserna MB-4 och MB-5 i Del A:
+
+| Hot | Skydd | Bevis |
+|---|---|---|
+| Gissa koder för att hitta avgångar | Koden är åtta slumpade tecken ur 31, ungefär 850 miljarder möjliga. Den slumpas med operativsystemets säkra slumpkälla. | Enhetstester för kodens form |
+| Prova koder på löpande band | Tak på 60 anrop per minut och avsändare, sedan 429 | Integrationstest med taket sänkt till tre |
+| Läsa interna problem eller namn genom svaret | Svaret byggs av en egen läsmodell med bara rutt, avgångstid, text och tid | Ett test läser av exakt vilka fält svaret har och letar efter avsändarens namn |
+| Få veta om en kod finns | Okänd kod, fel form, stora bokstäver och ett id-nummer ger samma 404 | Integrationstest med fem värden |
+| Nå andra endpoints utan inloggning | Bara `PublicController`, inloggningen och hälsokontrollen är öppna | Ett test frågar API:t vilka endpoints som finns och anropar var och en utan token. Det blev rött när en controller öppnades med flit. |
+| Lägga in kod i ett meddelande som körs hos passagerarna | Texten ritas som text av React, och säkerhetsrubriken (CSP) förbjuder skript som inte är appens egna | Webbläsarprov, se nedan |
+
+**Webbläsarprovet** gjordes lokalt mot en tillfällig databas. En skiftledare skickade meddelandet `<script>window.__hacked = 1</script><img src=x onerror="window.__hacked = 1"><b>fet</b>`. På passagerarsidan syntes det tecken för tecken som text. `window.__hacked` var odefinierad, och korten innehöll inga `script`-, `img`- eller `b`-element. Anropet till API:t gick utan token, även från en webbläsare där en skiftledare var inloggad.
+
+**Det som inte är visat:**
+
+- **Proven är inte gjorda i drift.** Det här avsnittet skrevs före driftsättningen. Taket och 404-svaret provas med curl när ändringen är ute.
+- **CSP provades inte för sig.** Lokalt körs appen utan nginx, så där var det bara React som stoppade skriptet. Rubriken finns i drift sedan fynd 2.
+- **Taket räknas per API-process**, i minnet, som inloggningstaket.
+- **Flera passagerare kan dela adress** genom fartygets nät. Då delar de också på de 60 anropen. Talet är inte mätt mot verklig användning.
+- **Koden går inte att byta.** Den som en gång har fått länken kan läsa avgångens meddelanden så länge de visas.
 ## Spår i driften
 
 Genomgången lämnade två spår i testdatan: det stängda problemet nr 19, "Sakerhetsprov XSS", som ligger i arkivet för fartyget, och adminkontot som var låst i 15 minuter.

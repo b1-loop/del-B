@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
 using Serviceloggen.Api.ErrorHandling;
+using Serviceloggen.Api.Security;
 using Serviceloggen.Application.Abstractions;
 using Serviceloggen.Application.Auth;
 using Serviceloggen.Application.Handovers;
@@ -29,7 +30,10 @@ var builder = WebApplication.CreateBuilder(args);
 // och svaren ändras inte om någon byter ordning på värdena i en enum.
 builder.Services
     .AddControllers()
-    .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+    .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()))
+    // Bestämmer svaret när ett anrop inte går att läsa (trasig JSON, fel datatyp, tom kropp).
+    // Utan den här raden svarar ASP.NET på engelska och skriver ut namn på interna klasser. Se InvalidRequestResponse.
+    .ConfigureApiBehaviorOptions(options => options.InvalidModelStateResponseFactory = InvalidRequestResponse.Create);
 
 // Hämtar anslutningssträngen till databasen från inställningarna (user secrets lokalt, miljövariabler i drift).
 // Den innehåller lösenordet och får därför aldrig stå i koden eller i appsettings.json.
@@ -148,9 +152,33 @@ if (app.Configuration.GetValue<bool>("Database:InitializeOnStartup"))
 
 // Härifrån beskrivs kedjan som varje anrop passerar, uppifrån och ner (middleware).
 
+// Säkerhetsrubriker på alla svar från API:t. "app.Use" lägger till en egen länk i kedjan.
+// OnStarting körs precis innan svaret börjar skickas, så rubrikerna kommer med även på felsvar
+// och kan inte tas bort av något längre ner i kedjan.
+app.Use(async (context, next) =>
+{
+    context.Response.OnStarting(() =>
+    {
+        // Spara inte svaret. Listor med problem ska inte ligga kvar i webbläsarens cache på en delad dator.
+        context.Response.Headers.CacheControl = "no-store";
+
+        // Gissa inte innehållstyp. Lita på den typ som API:t anger.
+        context.Response.Headers.XContentTypeOptions = "nosniff";
+
+        return Task.CompletedTask;
+    });
+
+    // Lämnar över till nästa länk i kedjan.
+    await next();
+});
+
 // Felhanteringen ligger först, eftersom den bara kan fånga fel från det som kommer efter den i kedjan.
 // Kastas ett undantag längre ner lämnas det till ApiExceptionHandler.
 app.UseExceptionHandler();
+
+// Stoppar anrop som inte kommer genom appens webbserver (nginx), om en delad nyckel är inställd. Se ProxyKeyMiddleware.
+// Den ligger före inloggningen: ett anrop som går förbi nginx når aldrig fram till den.
+app.UseMiddleware<ProxyKeyMiddleware>();
 
 // Skickar anrop som kommer via http vidare till https, så att trafiken är krypterad.
 app.UseHttpsRedirection();

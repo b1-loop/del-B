@@ -14,6 +14,33 @@ server {
     # Mappen där det färdiga bygget av appen ligger (kopieras dit i Dockerfile).
     root /usr/share/nginx/html;
 
+    # Säkerhetsrubriker: rader i varje svar som talar om för webbläsaren hur sidan får användas.
+    # "always" gör att de skickas även med felsvar (404, 502), inte bara när allt går bra.
+    # Obs: om ett "location"-block längre ner får en egen add_header slutar det blocket att ärva de här.
+
+    # Använd alltid https hit, i ett år framåt (31536000 sekunder). Webbläsaren bryr sig bara om rubriken
+    # när sidan redan har hämtats över https, så den gör ingen skillnad när appen körs lokalt över http.
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    # Gissa inte filtyp. Lita på den typ som servern anger, så att en textfil aldrig körs som skript.
+    add_header X-Content-Type-Options "nosniff" always;
+
+    # Visa aldrig sidan i en ram på en annan sajt. Skyddar mot att appen göms under en falsk sida (clickjacking).
+    add_header X-Frame-Options "DENY" always;
+
+    # Berätta inte för andra sajter vilken adress användaren kom från.
+    add_header Referrer-Policy "no-referrer" always;
+
+    # Content-Security-Policy: en lista över varifrån sidan får ladda saker. Allt som inte står här blockeras.
+    #   default-src 'self'    skript, anrop och annat bara från den här sajten (API:t nås via /api på samma adress)
+    #   style-src ...         stilmallar härifrån och från Google Fonts, som typsnitten hämtas från (se index.html)
+    #   font-src ...          själva typsnittsfilerna ligger på fonts.gstatic.com
+    #   img-src 'self' data:  bilder härifrån, och små bilder som bygget har bäddat in i stilmallen
+    #   object-src 'none'     inga insticksprogram
+    #   base-uri, form-action sidans basadress och formulär får bara peka hit
+    #   frame-ancestors 'none' samma sak som X-Frame-Options, för nyare webbläsare
+    add_header Content-Security-Policy "default-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+
     # Anrop som börjar med /api/ skickas vidare till API:t. Det här är den omvända proxyn,
     # och den gör samma jobb som "proxy" i vite.config.ts gör under utveckling.
     # Webbläsaren pratar bara med en adress, så API:t behöver inga CORS-inställningar.
@@ -24,6 +51,27 @@ server {
         # Behövs när API:t nås över https på en delad adress (som hos Render):
         # talar om vilken webbplats anslutningen gäller. Gör ingen skillnad över http.
         proxy_ssl_server_name on;
+
+        # Den delade nyckeln som visar för API:t att anropet kommer härifrån och inte direkt från internet.
+        # Värdet kommer från miljövariabeln PROXY_KEY och står aldrig i repot. API:t jämför det med sin egen
+        # inställning Proxy__Key och svarar 403 om det inte stämmer (se ProxyKeyMiddleware i backend).
+        # proxy_set_header skriver över rubriken, så en besökare kan inte skicka in en egen.
+        # Är variabeln tom skickar nginx ingen rubrik alls. Så är det lokalt, där API:t inte kräver någon nyckel.
+        proxy_set_header X-Proxy-Key "${PROXY_KEY}";
+
+        # API:t skickar själv X-Content-Type-Options, för den som anropar det direkt. Här tas dess rubrik bort,
+        # så att svaret inte får två likadana: nginx lägger på sin egen ovan.
+        proxy_hide_header X-Content-Type-Options;
+    }
+
+    # TILLFÄLLIG MÄTPUNKT, tas bort i nästa PR (säkerhetsgenomgången, #39).
+    # Svarar med det nginx ser om den som anropar: avsändarens adress och de rubriker där en proxy brukar
+    # lägga besökarens riktiga adress. Den visar bara anroparens egna uppgifter och når aldrig API:t.
+    # Vi behöver veta det här för att kunna sätta ett tak per avsändare på inloggningen,
+    # och Renders dokumentation säger inte vad deras proxy skickar.
+    location = /api/_avsandare {
+        default_type text/plain;
+        return 200 "remote_addr=$remote_addr | x-forwarded-for=$http_x_forwarded_for | cf-connecting-ip=$http_cf_connecting_ip | true-client-ip=$http_true_client_ip | x-real-ip=$http_x_real_ip";
     }
 
     # Allt annat är appen själv.

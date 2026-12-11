@@ -148,6 +148,26 @@ if (app.Configuration.GetValue<bool>("Database:InitializeOnStartup"))
 
 // Härifrån beskrivs kedjan som varje anrop passerar, uppifrån och ner (middleware).
 
+// Säkerhetsrubriker på alla svar från API:t. "app.Use" lägger till en egen länk i kedjan.
+// OnStarting körs precis innan svaret börjar skickas, så rubrikerna kommer med även på felsvar
+// och kan inte tas bort av något längre ner i kedjan.
+app.Use(async (context, next) =>
+{
+    context.Response.OnStarting(() =>
+    {
+        // Spara inte svaret. Listor med problem ska inte ligga kvar i webbläsarens cache på en delad dator.
+        context.Response.Headers.CacheControl = "no-store";
+
+        // Gissa inte innehållstyp. Lita på den typ som API:t anger.
+        context.Response.Headers.XContentTypeOptions = "nosniff";
+
+        return Task.CompletedTask;
+    });
+
+    // Lämnar över till nästa länk i kedjan.
+    await next();
+});
+
 // Felhanteringen ligger först, eftersom den bara kan fånga fel från det som kommer efter den i kedjan.
 // Kastas ett undantag längre ner lämnas det till ApiExceptionHandler.
 app.UseExceptionHandler();

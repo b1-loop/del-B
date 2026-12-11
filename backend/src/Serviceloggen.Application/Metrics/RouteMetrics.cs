@@ -3,6 +3,16 @@ namespace Serviceloggen.Application.Metrics;
 // Resultatet av mätvärdena från Del A:s tekniska plan. Läsmodeller: färdiga sammanställningar
 // som räknas fram av MetricsCalculator. De har inga regler och sparas aldrig.
 
+// Båda mätvärdena för en rutt. Det här är svaret från MetricsService och det som API:t lämnar ut.
+public record RouteMetrics(
+    // Ruttens id och namn, t.ex. "Göteborg–Kiel". Namnet visas i rubriken.
+    int RouteId,
+    string RouteName,
+    // Mätvärde 1: en rad per månad som har problem, äldsta månaden först.
+    IReadOnlyList<MonthlyRecurrence> RecurringPerMonth,
+    // Mätvärde 2: överlämningarna på hela rutten, sedan start.
+    HandoverPunctuality Handovers);
+
 // Mätvärde 1 för en månad: hur stor andel av månadens problem som var återkommande.
 // En månad utan problem får ingen rad. Den ska inte se ut som "0 % återkommande".
 public record MonthlyRecurrence(

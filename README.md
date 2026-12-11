@@ -10,12 +10,18 @@ Serviceloggen är en mobilanpassad webbapp där personalen loggar service- och k
 | **Klickbar prototyp (Del A)** | https://b1-loop.github.io/del-A/docs/05-design/ |
 | **GitHub Project** | https://github.com/users/b1-loop/projects/15 |
 | **Driftsatt app** | https://serviceloggen-web.onrender.com |
+| **Testkonton** | [Se nedan](#testkonton) |
+| **Säkerhetsgenomgång** | [`docs/sakerhet`](docs/sakerhet/README.md) |
+| **Beslut och avvikelser från Del A** | [`docs/beslut.md`](docs/beslut.md) |
+| **AI-logg** | [`docs/ai-logg.md`](docs/ai-logg.md) |
 
 ## Driftsatt app
 Appen körs hos [Render](https://render.com) på gratisnivån: https://serviceloggen-web.onrender.com
 
 - **Första sidan kan ta ungefär en minut.** En tjänst på gratisnivån somnar efter 15 minuter utan trafik och startas igen vid nästa besök. Det gäller både appen och API:t, så även den första inloggningen kan dröja.
 - **Databasen innehåller bara påhittad testdata** och fylls automatiskt när den är tom.
+- **Driftsättningen sköts av GitHub Actions.** En ändring som mergas till `main` och klarar testerna går ut av sig själv (beslut 61).
+- **API:t tar bara emot anrop genom appen.** Det har en egen adress hos Render, men den svarar 403 på allt utom hälsokontrollen. Skälet står i [säkerhetsgenomgången](docs/sakerhet/README.md).
 - Driftmiljön beskrivs i [`render.yaml`](render.yaml): en PostgreSQL-databas, API:t och frontend. Inga hemligheter står i repot. De skapas eller skrivs in hos Render (beslut 60 i [`docs/beslut.md`](docs/beslut.md)).
 
 ## Testkonton

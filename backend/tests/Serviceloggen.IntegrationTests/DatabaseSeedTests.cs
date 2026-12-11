@@ -21,6 +21,45 @@ public class DatabaseSeedTests
         _factory = factory;
     }
 
+    // Testdatan har en historia som de två mätvärdena från Del A kan räknas på:
+    // äldre problem från tidigare månader, och överlämningar från veckan som gick.
+    [Fact]
+    public async Task Startup_EmptyDatabase_SeedsHistoryForTheMetrics()
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var routeId = await db.Routes.Where(route => route.Name == "Göteborg–Kiel").Select(route => route.Id).SingleAsync();
+        var seedWorkplaceIds = await db.Workplaces.Where(workplace => workplace.RouteId == routeId).Select(workplace => workplace.Id).ToListAsync();
+
+        // Mätvärde 1: tio stängda problem som är äldre än 30 dagar men yngre än tre månader, fyra av dem återkommande.
+        // Att de är stängda och gamla gör att de inte ändrar listorna över öppna problem eller mönstervyns senaste 30 dagar.
+        var earlier = await db.Issues
+            .Where(issue => seedWorkplaceIds.Contains(issue.WorkplaceId)
+                && issue.CreatedAt < DateTime.UtcNow.AddDays(-30)
+                && issue.CreatedAt > DateTime.UtcNow.AddDays(-90))
+            .ToListAsync();
+        Assert.Equal(10, earlier.Count);
+        Assert.Equal(4, earlier.Count(issue => issue.IsRecurring));
+        Assert.All(earlier, issue => Assert.Equal(IssueStatus.Resolved, issue.Status));
+
+        // Mätvärde 2: åtta överlämningar som är äldre än två dagar. Gränsen gör att testet inte räknar
+        // överlämningar som andra testklasser gör "nu" på samma arbetsplatser.
+        var handovers = await (
+            from handover in db.Handovers
+            join shift in db.Shifts on handover.FromShiftId equals shift.Id
+            where seedWorkplaceIds.Contains(shift.WorkplaceId) && handover.HandedOverAt < DateTime.UtcNow.AddDays(-2)
+            select handover)
+            .ToListAsync();
+        Assert.Equal(8, handovers.Count);
+
+        // Alla är kvitterade, så ingen gammal överlämning ligger och väntar i någons lista.
+        Assert.All(handovers, handover => Assert.NotNull(handover.AcknowledgedAt));
+
+        // Sex av åtta kvitterades inom 30 minuter. Två var för sena, så mätvärdet blir 75 % och inte 100 %.
+        Assert.Equal(6, handovers.Count(handover => handover.AcknowledgedAt!.Value - handover.HandedOverAt <= TimeSpan.FromMinutes(30)));
+    }
+
     [Fact]
     public async Task Startup_EmptyDatabase_SeedsBaseData()
     {
@@ -42,7 +81,8 @@ public class DatabaseSeedTests
         var seedNumbers = new[] { "1001", "1002", "1003", "2001", "2002", "2003", "3001", "9001" };
         Assert.Equal(8, await db.Users.CountAsync(user => seedNumbers.Contains(user.EmployeeNumber)));
 
-        Assert.Equal(8, await db.Issues.CountAsync(issue => seedWorkplaceIds.Contains(issue.WorkplaceId)));
+        // Åtta problem från de senaste dagarna och ett från förra året, plus tio äldre som finns för mätvärdena.
+        Assert.Equal(18, await db.Issues.CountAsync(issue => seedWorkplaceIds.Contains(issue.WorkplaceId)));
 
         // Så: ett av dem stängdes för ungefär elva månader sedan, så att arkivet har något att visa ett år bakåt (US-3.3, KF-4).
         // Det ligger inom det senaste året men långt utanför de senaste 30 dagarna.
@@ -54,9 +94,10 @@ public class DatabaseSeedTests
         Assert.Equal(IssueStatus.CannotBeResolvedOnBoard, oldest.Status);
         Assert.InRange(oldest.ClosedAt!.Value, DateTime.UtcNow.AddYears(-1), DateTime.UtcNow.AddDays(-300));
 
-        // Så: exakt ett exempelproblem är återkommande, det öppna i hytt 7312 (KF-6).
+        // Så: exakt ett öppet exempelproblem är återkommande, det i hytt 7312 (KF-6).
         // Markeringen har alltså klarat vägen till databasen och tillbaka.
-        var recurring = await db.Issues.SingleAsync(issue => issue.IsRecurring && seedWorkplaceIds.Contains(issue.WorkplaceId));
+        var recurring = await db.Issues.SingleAsync(issue =>
+            issue.IsRecurring && issue.Status == IssueStatus.Open && seedWorkplaceIds.Contains(issue.WorkplaceId));
         Assert.Equal("Hytt 7312", recurring.Location);
         Assert.Equal(IssueStatus.Open, recurring.Status);
 

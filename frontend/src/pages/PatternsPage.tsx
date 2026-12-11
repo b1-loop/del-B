@@ -6,6 +6,7 @@ import type { RoutePatterns } from '../api/routes.ts'
 import { useAuth } from '../auth/AuthContext.ts'
 import { ErrorMessage } from '../components/ErrorMessage.tsx'
 import { Loading } from '../components/Loading.tsx'
+import { RouteMetricsSection } from '../components/RouteMetricsSection.tsx'
 import { archiveSearchPath } from '../utils/archive.ts'
 import { barPercent } from '../utils/patterns.ts'
 import { patternPeriodOptions, periodStart } from '../utils/period.ts'
@@ -166,6 +167,10 @@ function Patterns({ routeId }: { routeId: number }) {
         Räknar problem som loggades under perioden, öppna som stängda. En plats är återkommande när samma kategori och
         plats har loggats minst två gånger.
       </p>
+
+      {/* Mätvärdena visas först när mönstren har gått att hämta. Ruttens namn är tecknet på det.
+          Den som får 403 på mönstren får då ett fel och inte två. Skyddet ligger ändå i API:t. */}
+      {routeName !== '' && <RouteMetricsSection routeId={routeId} />}
     </main>
   )
 }

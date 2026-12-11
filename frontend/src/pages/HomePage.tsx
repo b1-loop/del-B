@@ -1,12 +1,13 @@
 import { Link } from 'react-router'
 import { useAuth } from '../auth/AuthContext.ts'
+import { AdminDepartures } from './AdminDepartures.tsx'
 import { ManagedWorkplaces } from './ManagedWorkplaces.tsx'
 import { OpenIssues } from './OpenIssues.tsx'
 import { PendingHandoverNotice } from './PendingHandoverNotice.tsx'
 
 // Startsidan efter inloggning. Den väljer vy efter vem som är inloggad (US-5.1):
 // personal och skiftledare har en arbetsplats och ser dess öppna problem,
-// ruttansvarig ser arbetsplatserna på sina rutter, och admin får en kort text.
+// ruttansvarig ser arbetsplatserna på sina rutter, och admin ser avgångarna och kan lägga in nya.
 // Det här valet är bara för att visa rätt sak. Vad var och en får se avgörs av API:t.
 export function HomePage() {
   const { state } = useAuth()
@@ -59,8 +60,11 @@ export function HomePage() {
       ) : user.role === 'RouteManager' ? (
         // Ruttansvarig: listan över arbetsplatserna på de egna rutterna (beslut 30).
         <ManagedWorkplaces />
+      ) : user.role === 'Admin' ? (
+        // Admin: ser inga problem enligt behörighetsmatrisen, men lägger in avgångar (#49).
+        <AdminDepartures />
       ) : (
-        // Admin: ser inga problem enligt behörighetsmatrisen.
+        // Hit kommer ingen med dagens roller. Raden finns kvar som skydd om ett konto skulle sakna både arbetsplats och känd roll.
         <p className="empty">Ditt konto är inte kopplat till någon arbetsplats, så det finns inga problem att visa.</p>
       )}
     </main>

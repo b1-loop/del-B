@@ -3,6 +3,7 @@ import { roleLabels } from './api/auth.ts'
 import { useAuth } from './auth/AuthContext.ts'
 import { GuestOnly } from './auth/GuestOnly.tsx'
 import { RequireAuth } from './auth/RequireAuth.tsx'
+import { AdminUsersPage } from './pages/AdminUsersPage.tsx'
 import { ArchivePage } from './pages/ArchivePage.tsx'
 import { HandoverPage } from './pages/HandoverPage.tsx'
 import { HomePage } from './pages/HomePage.tsx'
@@ -82,6 +83,7 @@ function App() {
           <Route path="/overlamning" element={<HandoverPage />} />
           {/* Skiftledarens meddelande till passagerarna på den pågående avgången (US-4.1). API:t nekar alla andra roller. */}
           <Route path="/meddelande" element={<MessagePage />} />
+          <Route path="/anvandare" element={<AdminUsersPage />} />
           {/* Ruttansvarigs mönstervy för en rutt (US-3.2). API:t nekar alla som inte ansvarar för rutten. */}
           <Route path="/rutter/:id/monster" element={<PatternsPage />} />
         </Route>

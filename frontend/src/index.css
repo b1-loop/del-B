@@ -595,3 +595,20 @@ a.card:focus-visible {
   gap: 8px;
   margin-top: 6px;
 }
+
+/* Kvittot när admin har lagt in en användare (#85): raderna staplas under varandra med luft emellan. */
+.password-receipt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+/* Det slumpade lösenordet. Teckensnittet har lika breda tecken, så att det är lätt att läsa av tecken för tecken.
+   "user-select: all" gör att ett klick markerar hela lösenordet. */
+.password {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 1.15rem;
+  letter-spacing: 0.04em;
+  user-select: all;
+}

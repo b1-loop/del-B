@@ -80,6 +80,7 @@ builder.Services.AddScoped<PatternService>();
 builder.Services.AddScoped<MetricsService>();
 builder.Services.AddScoped<PassengerMessageService>();
 builder.Services.AddScoped<AdminDepartureService>();
+builder.Services.AddScoped<AdminUserService>();
 
 // Validatorn för formuläret "Logga problem". Den som ber om kontraktet IValidator<LogIssueRequest>
 // får vår LogIssueRequestValidator. Vi har en enda validator, så den registreras för hand här

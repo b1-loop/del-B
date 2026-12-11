@@ -18,6 +18,29 @@ Appen körs hos [Render](https://render.com) på gratisnivån: https://servicelo
 - **Databasen innehåller bara påhittad testdata** och fylls automatiskt när den är tom.
 - Driftmiljön beskrivs i [`render.yaml`](render.yaml): en PostgreSQL-databas, API:t och frontend. Inga hemligheter står i repot. De skapas eller skrivs in hos Render (beslut 60 i [`docs/beslut.md`](docs/beslut.md)).
 
+## Testkonton
+Alla konton är påhittade och har samma testlösenord: **`Fyrtorn-Test-2026`**
+
+Logga in med anställningsnumret och lösenordet på https://serviceloggen-web.onrender.com.
+
+| Anställningsnummer | Namn | Roll | Arbetsplats | Får göra |
+|---|---|---|---|---|
+| `1001` | Ida | Personal | M/S Nordvåg (fartyg) | Se, logga och kommentera problem på fartyget, och söka i dess arkiv |
+| `1002` | Anton | Skiftledare | M/S Nordvåg (fartyg) | Samma som personal, och dessutom stänga problem, lämna över skiftet och kvittera en överlämning |
+| `1003` | Maja | Skiftledare | M/S Nordvåg (fartyg) | Samma som Anton. Två skiftledare behövs för att visa en överlämning: en lämnar över, den andra kvitterar. |
+| `2001` | Omar | Personal | Terminal Göteborg | Samma som Ida, men i terminalen |
+| `2002` | Elsa | Skiftledare | Terminal Göteborg | Samma som Anton, men i terminalen |
+| `2003` | Johan | Skiftledare | Terminal Göteborg | Samma som Elsa |
+| `3001` | Sara | Ruttansvarig | Ingen, ansvarar för rutten Göteborg–Kiel | Se problemen på ruttens båda arbetsplatser, mönster och mätvärden. Får inte logga, kommentera eller stänga. |
+| `9001` | Admin | Admin | Ingen | Logga in. Rollen ser inga problem, och det finns ingen adminvy i den här versionen. |
+
+Bra att veta när du provar:
+
+- **Varje roll ser bara sitt eget.** Ida ser fartyget och inte terminalen. Allt annat nekas av API:t, inte bara av appen.
+- **Fem felaktiga lösenord i rad låser kontot i 15 minuter.** Svaret ser ut som vid fel lösenord, så att det inte går att se att kontot är låst.
+- **Högst 20 inloggningsförsök per minut från samma adress.** Därefter svarar appen "För många inloggningsförsök" tills minuten har gått.
+- Lösenordet är påhittat och skyddar bara testdata. Det sätts som en miljövariabel när databasen fylls och står inte i koden.
+
 ## Mätvärden
 Del A:s tekniska plan har två mätvärden som ska visa om lösningen hjälper. De räknas fram ur databasen av API:t (`GET /api/routes/{id}/metrics`) och visas för den ruttansvariga längst ner på sidan Mönster.
 

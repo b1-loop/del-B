@@ -1,7 +1,9 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Serviceloggen.Api.Contracts;
+using Serviceloggen.Api.Security;
 using Serviceloggen.Application.Abstractions;
 using Serviceloggen.Application.Auth;
 
@@ -27,6 +29,8 @@ public class AuthController : ControllerBase
     // ASP.NET läser JSON-innehållet i anropet och fyller LoginRequest innan metoden körs.
     // [AllowAnonymous]: inloggningen är den enda endpoint som måste gå att nå utan token.
     [AllowAnonymous]
+    // Högst ett visst antal försök per minut och avsändare, annars 429. Se LoginRateLimit.
+    [EnableRateLimiting(LoginRateLimit.PolicyName)]
     [HttpPost("login")]
     public async Task<IActionResult> Login(LoginRequest request)
     {

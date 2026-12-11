@@ -1,0 +1,208 @@
+# Säkerhetsgenomgång av den driftsatta appen
+
+Genomgången gjordes den 11 december 2026 mot appens två publika adresser hos Render:
+`https://serviceloggen-web.onrender.com` (frontend, nginx) och `https://serviceloggen-api.onrender.com` (API:t).
+
+Den är gjord med hjälp av AI (Claude Code). AI skrev och körde proven med curl, föreslog lagningarna och skrev koden.
+Jag valde vad som skulle lagas. Valen står i `docs/beslut.md`, beslut 63 till 66.
+
+## Sammanfattning
+
+Behörigheten höll. Inget prov kom åt data utan inloggning, med fel roll eller på fel arbetsplats, och inget gick att radera.
+Åtta saker hittades runt omkring. Fem är lagade, två är minskade och en är kvar som en medveten avvägning.
+
+| # | Fynd | Läge |
+|---|---|---|
+| 1 | Paket med kända sårbarheter | Lagat |
+| 2 | Inga säkerhetsrubriker | Lagat |
+| 3 | Svar från API:t kunde sparas i webbläsarens cache | Lagat |
+| 4 | Kontospärren kan användas för att låsa ute en kollega | Minskat, går inte att ta bort helt |
+| 5 | Inget tak för inloggningsförsök per avsändare | Lagat. Provat lokalt, se "Efter lagning" |
+| 6 | En token gäller i 12 timmar och kan inte dras in | Kvar, medveten avvägning |
+| 7 | API:t gick att anropa direkt, förbi nginx | Lagat |
+| 8 | Felsvar på engelska med namn på interna klasser | Lagat |
+
+## Hur genomgången gjordes
+
+- Med curl, från en dator, mot den driftsatta appen. Inloggad som fyra av testkontona: personal på fartyget, skiftledare på fartyget, personal i terminalen och ruttansvarig.
+- Bara mot de två adresserna ovan, som är mina egna. Inga belastningsprov.
+- Beroenden kontrollerades med `dotnet list package --vulnerable --include-transitive` och `npm audit`.
+- Ett prov gjordes i en webbläsare utan fönster (Edge), för att se hur HTML i ett textfält visas.
+
+Genomgången är inte ett penetrationstest. Den prövar det som acceptanskriterierna och missbruksberättelserna lovar, och det som syns utifrån med enkla medel.
+
+## Det som höll
+
+| Prov | Resultat |
+|---|---|
+| 18 adresser utan token | 401 på alla. Bara hälsokontrollen `/api/health` är öppen, med flit. |
+| Token med ändrad signatur, utbytt roll, algoritmen `none`, skräp, tom | 401 på alla fem |
+| Fel roll: personal stänger ett problem (MB-2), personal lämnar över ett skift, ruttansvarig loggar, kommenterar och stänger, personal och skiftledare ser mönster och mätvärden | 403 på alla |
+| Fel arbetsplats (MB-3): personal på fartyget ser, söker, loggar och kommenterar i terminalen, skiftledare på fartyget stänger i terminalen | 403 på alla |
+| Någon annans problem jämfört med ett problem som inte finns | Samma svar. Det går inte att se vilka nummer som finns. |
+| `DELETE`, `PUT` och `PATCH` på ett problem | 405. Problemet fanns kvar efteråt. |
+| Antalet öppna problem före och efter alla nekade försök | Oförändrat |
+| Sex felaktiga inloggningar på ett konto, sedan rätt lösenord (MB-6) | 401 även med rätt lösenord. Svaret är detsamma som vid fel lösenord, så det syns inte att kontot är låst. Ett annat konto kunde logga in under tiden. |
+| Fel lösenord jämfört med ett konto som inte finns | Samma svar. Ingen tydlig skillnad i svarstid på tre mätningar. |
+| Tomma fält, för lång text, kategori som inte finns | 400 med svenska felmeddelanden per fält |
+| Anrop som försöker sätta arbetsplats, status och loggare själv | Fälten ignoreras |
+| Stänga utan kommentar, stänga två gånger, kommentera ett stängt problem | 400 |
+| Stänga med gammalt versionsnummer | 409 |
+| Sökning med apostrof och med SQL:s jokertecken | Tomt svar, inget fel |
+| Kropp på 2 MB | 413 |
+| http i stället för https | 301 till https, på båda adresserna |
+| Swagger och OpenAPI | Finns inte |
+| `/.env`, `/.git/config`, `/appsettings.json` på frontend | Appens vanliga startsida. Filerna finns inte i containern. |
+| CORS: anrop med en främmande `Origin` | Inga `Access-Control`-rubriker. Andra sajter får inte läsa svaren. |
+| `npm audit` | 0 sårbarheter |
+| HTML i ett textfält (`<script>` och `<img onerror>`) | Sparas som text och lämnas som JSON. I webbläsaren visas texten ordagrant med taggarna synliga. Inget skript kördes och inget bildelement skapades. |
+
+## Fynden
+
+### 1. Paket med kända sårbarheter (lagat)
+
+`dotnet list package --vulnerable` visade två:
+
+- `Microsoft.Bcl.Cryptography` 10.0.2 (CVE-2026-128145, hög). Paketet kom in indirekt genom JWT-biblioteket.
+- `Microsoft.Extensions.Identity.Core` 10.0.15 (CVE-2026-136581, måttlig). Vi använder bara lösenordshashningen ur paketet.
+
+**Lagning:** båda till 10.0.16, tillsammans med tre andra Microsoft-paket. Det indirekta paketet tvingas upp med en egen rad i `Serviceloggen.Infrastructure.csproj`, med en kommentar om när raden kan tas bort.
+
+Inga attacker provades. Att vi var sårbara i praktiken är inte visat, bara att versionerna stod på listan.
+
+### 2. Inga säkerhetsrubriker (lagat)
+
+Varken frontend eller API:t skickade någon av rubrikerna som talar om för webbläsaren hur sidan får användas.
+
+**Lagning:** nginx skickar nu fem rubriker på alla svar (`frontend/nginx/default.conf.template`):
+
+| Rubrik | Vad den gör |
+|---|---|
+| `Strict-Transport-Security: max-age=31536000` | Webbläsaren använder alltid https hit, i ett år |
+| `X-Content-Type-Options: nosniff` | Webbläsaren gissar inte filtyp |
+| `X-Frame-Options: DENY` | Sidan får inte visas i en ram på en annan sajt |
+| `Referrer-Policy: no-referrer` | Andra sajter får inte veta vilken adress användaren kom från |
+| `Content-Security-Policy` | Sidan får bara ladda skript och göra anrop mot sin egen adress. Stilmallar och typsnitt tillåts även från Google Fonts. |
+
+Provat i en webbläsare: appen fungerar som förut under regeln, och ett skript som sköts in i sidan för att prova skyddet kördes inte.
+
+### 3. Svar från API:t kunde sparas i cache (lagat)
+
+Svaren saknade `Cache-Control`. Listor med problem kunde då bli kvar i webbläsarens cache på en delad dator.
+
+**Lagning:** API:t skickar `Cache-Control: no-store` på alla svar, även felsvar (`Program.cs`).
+
+### 4. Kontospärren kan låsa ute en kollega (minskat)
+
+Den som kan ett anställningsnummer kan göra fem felaktiga försök och låsa kontot i 15 minuter. Det följer av MB-6 i Del A och går inte att ta bort utan att ta bort spärren.
+
+**Minskning:** taket i fynd 5 begränsar takten. En avsändare kan låsa högst fyra konton i minuten. Ett enskilt konto går fortfarande att låsa.
+
+### 5. Inget tak per avsändare (lagat)
+
+Spärren skyddar ett konto i taget. Ingenting hindrade en avsändare från att pröva ett lösenord mot många konton.
+
+**Lagning:** inloggningen tar emot högst 20 försök per minut från samma adress och svarar sedan 429 (`LoginRateLimit.cs`). Taket gäller även rätt lösenord, och stoppade försök räknas inte mot kontospärren.
+
+Det svåra var att veta vem avsändaren är. API:t ligger bakom nginx och ser bara nginx egen adress. Lösningen har tre led:
+
+1. API:t tar bara emot anrop med den delade nyckeln (fynd 7). Då kan ingen annan än nginx tala om vem besökaren är.
+2. nginx skickar besökarens adress i rubriken `X-Client-Address`.
+3. Adressen tas ur `CF-Connecting-IP`, som Renders proxy (Cloudflare) sätter.
+
+Det tredje ledet mättes i drift, eftersom Renders dokumentation inte beskriver det. Mätningen gjordes med en tillfällig mätpunkt i nginx, som nu är borttagen:
+
+| Rubrik | Vad nginx såg | Går att förfalska? |
+|---|---|---|
+| Avsändaradressen | Alltid Renders egen proxy | Oanvändbar, samma för alla |
+| `X-Forwarded-For` | En påhittad adress hamnade först, före den riktiga | Ja |
+| `CF-Connecting-IP` | Den riktiga adressen | Nej. Ett anrop som själv skickar rubriken stoppas av Cloudflare. |
+| `True-Client-IP` | Den riktiga adressen | Nej. En påhittad skrevs över. |
+
+Det vanliga valet, första adressen i `X-Forwarded-For`, hade alltså gett ett tak som går att kringgå med en enda rubrik.
+
+Siffran 20 är en bedömning. Ett fartyg delar troligen en adress utåt, och vid skiftbyte loggar många in samtidigt. Den står i `appsettings.json` och går att ändra utan att röra koden.
+
+### 6. En token gäller i 12 timmar och kan inte dras in (kvar)
+
+En token gäller lika länge som ett skift och sparas i webbläsarens `sessionStorage`. Den som kommer över en token kan använda den tills den går ut. Det var känt och valt redan i beslut 24 och 28.
+
+Ingen kod ändrades. Tre av de andra lagningarna minskar risken: regeln för innehåll (fynd 2) gör det svårare att stjäla en token med inskjuten kod, nyckeln (fynd 7) gör att en stulen token inte går att använda direkt mot API:t, och `no-store` (fynd 3) håller svaren borta från cachen.
+
+Den riktiga lagningen är refresh tokens: en kort token och en längre som sparas i databasen och kan dras in. Det är ett större bygge som inte ryms i den här versionen.
+
+### 7. API:t gick att anropa direkt (lagat)
+
+Hos Render har API:t en egen publik adress. Vem som helst kunde anropa det där och gå förbi nginx. På gratisnivån finns inget privat nät mellan tjänsterna.
+
+**Lagning:** API:t kräver en delad nyckel i rubriken `X-Proxy-Key`, som bara nginx har (`ProxyKeyMiddleware.cs`). Render skapar nyckeln och delar den mellan tjänsterna genom `render.yaml`, så den står aldrig i repot. Hälsokontrollen är undantagen, eftersom Render anropar den direkt. Nyckeln ersätter inte inloggningen. Den kommer före.
+
+### 8. Felsvar på engelska med interna klassnamn (lagat)
+
+Ett anrop med trasig JSON eller fel datatyp fick ASP.NET:s standardsvar, som nämnde klassnamn och var i texten tolkningen gick fel.
+
+**Lagning:** `InvalidRequestResponse.cs` svarar med en allmän text på svenska. Fel på fält med egna regler lämnas som förut.
+
+## Före och efter
+
+Samma anrop, mot driften, före och efter lagningarna.
+
+| Anrop | Före | Efter |
+|---|---|---|
+| Lista problem direkt mot API:ts adress, utan token | 401 | 403 |
+| Logga in direkt mot API:ts adress, med rätt lösenord | 200 | 403 |
+| Logga in genom appen | 200 | 200 |
+| Rubriker på startsidan | Inga säkerhetsrubriker | Alla fem |
+| Rubriker på ett svar från API:t | Ingen `Cache-Control` | `Cache-Control: no-store` |
+| Trasig JSON | `"The JSON value could not be converted to Serviceloggen.Application.Issues.LogIssueRequest. Path: $.categoryId \| LineNumber: 0 \| BytePositionInLine: 19."` | `"Anropet gick inte att läsa"` |
+
+Taket (fynd 5) var inte driftsatt när det här skrevs. Det är provat lokalt i Docker, genom nginx, med taket sänkt till 5:
+
+| Prov | Svar |
+|---|---|
+| Sju felaktiga försök från samma besökare | 401 fem gånger, sedan 429 |
+| Samma besökare byter `X-Forwarded-For` eller skickar en egen `X-Client-Address` | 429 |
+| En annan besökare under tiden | 401, alltså en egen räknare |
+| Direkt mot API:t med en påhittad adress, utan nyckel | 403 |
+
+## Automatiska tester
+
+Lagningarna i API:t hålls fast av 36 nya integrationstester: `SecurityHeadersTests`, `InvalidRequestTests`, `ProxyKeyTests` och `LoginRateLimitTests`.
+
+## Fel i själva genomgången
+
+Genomgången gick inte rakt. Det här blev fel på vägen:
+
+- **Första körningen mätte fel sak.** Tretton prov skickade text med å, ä och ö i fel teckenkodning. De fick 400 för trasig JSON innan behörigheten ens prövades, och såg ut som om de nekades. De kördes om med rätt kodning och gav då 403.
+- **Ett prov stoppades av Render, inte av appen.** Sökningen med `' OR 1=1 --` fick 403 från Renders eget skydd. Det säger ingenting om appen. Sökningen provades i stället med en ensam apostrof och med jokertecken.
+- **AI lovade en enkel lagning som inte fanns.** Taket per avsändare skulle lagas "med .NET:s inbyggda begränsare". Först när anropens väg gicks igenom stod det klart att API:t inte ser besökarens adress, och att fynd 4, 5 och 7 hänger ihop. AI rekommenderade då att bara dokumentera. Jag valde att bygga.
+- **En kommentar i koden påstod mer än proven visade**, om vad `Retry-After` betyder. Den rättades.
+
+## Det som inte är visat
+
+- **Skyddet i fynd 5 vilar på Cloudflare.** Att `CF-Connecting-IP` inte går att förfalska är mätt en gång, från en dator. Render lovar det inte i sin dokumentation. Saknas rubriken en dag hamnar alla i samma fack. Då blir taket trängre för alla, inte verkningslöst.
+- **nginx-inställningarna har inga automatiska tester.** Rubrikerna, nyckeln och adressen är provade för hand i Docker och i drift. CI bygger inte Docker-imagen.
+- **Körmiljöns version hos Render är inte kontrollerad.** Sårbarheten i fynd 1 finns också i .NET:s körmiljö till och med 10.0.15. Imagen byggs om vid varje driftsättning, men vilken version den får har jag inte sett.
+- **Om nyckeln läcker** är fynd 7 öppet igen tills den byts hos Render. Det finns ingen rutin för att byta den.
+- **Typsnitten hämtas från Google Fonts.** Varje besökares webbläsare gör ett anrop till en tredje part.
+- **Det här var ingen oberoende granskning.** Samma AI som skrev koden letade efter felen.
+
+## Spår i driften
+
+Genomgången lämnade två spår i testdatan: det stängda problemet nr 19, "Sakerhetsprov XSS", som ligger i arkivet för fartyget, och adminkontot som var låst i 15 minuter.
+
+## Köra om proven
+
+```bash
+# Utan token: ska ge 401
+curl -s -o /dev/null -w '%{http_code}\n' https://serviceloggen-web.onrender.com/api/workplaces/1/issues
+
+# Direkt mot API:t: ska ge 403
+curl -s -o /dev/null -w '%{http_code}\n' https://serviceloggen-api.onrender.com/api/workplaces/1/issues
+
+# Rubrikerna på startsidan
+curl -s -o /dev/null -D - https://serviceloggen-web.onrender.com/
+
+# Sårbara paket
+dotnet list backend/Serviceloggen.sln package --vulnerable --include-transitive
+```

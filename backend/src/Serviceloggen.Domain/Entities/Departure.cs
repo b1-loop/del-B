@@ -37,8 +37,7 @@ public class Departure
     // Den som skapar en avgång tar en ny kod med Departure.NewPublicCode().
     public Departure(int routeId, int shipId, DateTime departsAt, DateTime arrivesAt, string publicCode)
     {
-        // Koden måste ha rätt längd och bara tillåtna tecken. All är en metod som svarar på om villkoret gäller varje tecken.
-        if (publicCode is null || publicCode.Length != PublicCodeLength || !publicCode.All(PublicCodeAlphabet.Contains))
+        if (!IsPublicCode(publicCode))
         {
             throw new ArgumentException(
                 $"Den publika koden måste vara {PublicCodeLength} tecken ur {PublicCodeAlphabet}.", nameof(publicCode));
@@ -70,6 +69,14 @@ public class Departure
     public static string NewPublicCode()
     {
         return RandomNumberGenerator.GetString(PublicCodeAlphabet, PublicCodeLength);
+    }
+
+    // Svarar på om en text ser ut som en publik kod: rätt längd och bara tillåtna tecken.
+    // Konstruktorn använder den, och passagerarsidan använder den för att avvisa påhittade koder
+    // utan att fråga databasen (MB-4). All är en metod som svarar på om villkoret gäller varje tecken.
+    public static bool IsPublicCode(string? value)
+    {
+        return value is not null && value.Length == PublicCodeLength && value.All(PublicCodeAlphabet.Contains);
     }
 
     // Svarar på om avgången pågår vid en viss tidpunkt.

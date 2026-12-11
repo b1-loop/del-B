@@ -203,6 +203,90 @@ public class PassengerMessageServiceTests
         Assert.Throws<DomainException>(() => PassengerMessageService.VisibleUntil((MessageDuration)99, Now, ArrivesAt));
     }
 
+    // ---- US-4.2 och MB-4: det passagerarna ser ----
+
+    // US-4.2, första kriteriet: aktiva meddelanden visas, nyast först, tillsammans med rutten och avgångstiden.
+    [Fact]
+    public async Task GetForPassengers_ShowsActiveMessagesNewestFirst()
+    {
+        await _service.SendAsync(Anton, OngoingDepartureId, new SendPassengerMessageRequest("Butiken på däck 7 är stängd.", MessageDuration.TwoHours), Now);
+        await _service.SendAsync(Anton, OngoingDepartureId, new SendPassengerMessageRequest("Restaurangen stänger 21:00 ikväll.", MessageDuration.TwoHours), Now.AddMinutes(45));
+
+        var page = await _service.GetForPassengersAsync("abcd2345", Now.AddMinutes(50));
+
+        Assert.NotNull(page);
+        Assert.Equal("Testrutt", page.RouteName);
+        Assert.Equal(DepartsAt, page.DepartsAt);
+        Assert.Equal(["Restaurangen stänger 21:00 ikväll.", "Butiken på däck 7 är stängd."], page.Messages.Select(message => message.Text));
+        Assert.Equal(Now.AddMinutes(45), page.Messages[0].SentAt);
+    }
+
+    // US-4.2, andra kriteriet: ett meddelande som har gått ut visas inte längre. Exakt vid sluttiden är det borta.
+    [Theory]
+    [InlineData(59, 1)]
+    [InlineData(60, 0)]
+    [InlineData(61, 0)]
+    public async Task GetForPassengers_ExpiredMessage_IsNotShown(int minutesAfterSending, int expectedCount)
+    {
+        await _service.SendAsync(Anton, OngoingDepartureId, ValidRequest, Now);
+
+        var page = await _service.GetForPassengersAsync("abcd2345", Now.AddMinutes(minutesAfterSending));
+
+        Assert.Equal(expectedCount, page!.Messages.Count);
+    }
+
+    // US-4.2, tredje kriteriet: en avgång utan meddelanden ger en tom lista, inte "hittades inte".
+    [Fact]
+    public async Task GetForPassengers_NoMessages_ReturnsAnEmptyList()
+    {
+        var page = await _service.GetForPassengersAsync("abcd2345", Now);
+
+        Assert.NotNull(page);
+        Assert.Empty(page.Messages);
+    }
+
+    // Ett annat fartygs meddelanden hör till en annan kod och visas inte här.
+    [Fact]
+    public async Task GetForPassengers_ShowsOnlyTheDeparturesOwnMessages()
+    {
+        await _service.SendAsync(Anton, OngoingDepartureId, ValidRequest, Now);
+
+        var otherShipsPage = await _service.GetForPassengersAsync("efgh2345", Now);
+
+        Assert.Empty(otherShipsPage!.Messages);
+    }
+
+    // MB-4: en kod som har rätt form men inte finns ger null, som API:t gör om till "Avgången hittades inte".
+    [Fact]
+    public async Task GetForPassengers_UnknownCode_ReturnsNull()
+    {
+        Assert.Null(await _service.GetForPassengersAsync("zzzz9999", Now));
+    }
+
+    // MB-4: påhittade värden avvisas utan att databasen tillfrågas. Stora bokstäver räknas inte som samma kod.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("1")]
+    [InlineData("ABCD2345")]
+    [InlineData("abcd2345x")]
+    [InlineData("abcd234%")]
+    [InlineData("' OR 1=1")]
+    public async Task GetForPassengers_SomethingThatIsNotACode_ReturnsNullWithoutAskingTheDatabase(string? code)
+    {
+        Assert.Null(await _service.GetForPassengersAsync(code, Now));
+        Assert.Empty(_messages.CodeRequests);
+    }
+
+    // MB-4: svaret har bara det som står i läsmodellen. Testet läser av vilka fält som finns,
+    // så att det blir rött om någon senare lägger till t.ex. avsändarens namn eller ett id.
+    [Fact]
+    public void PublicModels_ContainOnlyTextTimeRouteAndDeparture()
+    {
+        Assert.Equal(["SentAt", "Text"], typeof(PublicMessage).GetProperties().Select(property => property.Name).Order());
+        Assert.Equal(["DepartsAt", "Messages", "RouteName"], typeof(PublicDepartureMessages).GetProperties().Select(property => property.Name).Order());
+    }
+
     // Ett låtsasrepository ("fake"): håller avgångar och sparade meddelanden i minnet,
     // och skriver upp vilka avgångar som har efterfrågats.
     private sealed class FakePassengerMessageRepository : IPassengerMessageRepository
@@ -223,6 +307,22 @@ public class PassengerMessageServiceTests
         {
             DepartureRequests.Add(departureId);
             return Task.FromResult(_departures.GetValueOrDefault(departureId));
+        }
+
+        public List<string> CodeRequests { get; } = [];
+
+        // Rutten heter alltid "Testrutt" här. Koden jämförs exakt, som i databasen.
+        public Task<PublicDeparture?> GetPublicDepartureAsync(string publicCode)
+        {
+            CodeRequests.Add(publicCode);
+            var match = _departures.Values.SingleOrDefault(departure => departure.PublicCode == publicCode);
+            return Task.FromResult(match is null ? null : new PublicDeparture(match.Id, "Testrutt", match.DepartsAt));
+        }
+
+        public Task<IReadOnlyList<PassengerMessage>> GetByDepartureAsync(int departureId)
+        {
+            IReadOnlyList<PassengerMessage> result = Saved.Where(message => message.DepartureId == departureId).ToList();
+            return Task.FromResult(result);
         }
 
         public Task AddAsync(PassengerMessage message)

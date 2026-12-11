@@ -1,3 +1,4 @@
+using Serviceloggen.Application.Messages;
 using Serviceloggen.Domain.Entities;
 
 namespace Serviceloggen.Application.Abstractions;
@@ -9,6 +10,13 @@ public interface IPassengerMessageRepository
 {
     // Hämtar en avgång. Svarar null om den inte finns.
     Task<Departure?> GetDepartureAsync(int departureId);
+
+    // Hämtar det passagerarsidan behöver om avgången med en viss publik kod. Svarar null om koden inte finns.
+    Task<PublicDeparture?> GetPublicDepartureAsync(string publicCode);
+
+    // Hämtar alla meddelanden som har skickats för en avgång, även de som har gått ut eller tagits bort.
+    // Vilka som visas avgör tjänsten, med regeln i entiteten.
+    Task<IReadOnlyList<PassengerMessage>> GetByDepartureAsync(int departureId);
 
     // Sparar ett nytt meddelande. Efteråt har meddelandet fått sitt id.
     Task AddAsync(PassengerMessage message);

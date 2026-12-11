@@ -74,6 +74,41 @@ public class PassengerMessageService
         return new SentPassengerMessage(message.Id, message.VisibleUntil, departure.PublicCode);
     }
 
+    // Hämtar det passagerarsidan visar för en avgång (US-4.2, UC-7). Metoden tar ingen användare:
+    // sidan kräver ingen inloggning, och koden i adressen är det enda som behövs.
+    // Svarar null om koden inte finns. Det är inget fel i appen, så det kastas inget undantag.
+    // API:t gör om null till "Avgången hittades inte" (MB-4).
+    public async Task<PublicDepartureMessages?> GetForPassengersAsync(string? publicCode, DateTime utcNow)
+    {
+        // 1. Ser texten ens ut som en kod? Påhittade värden avvisas här, innan databasen tillfrågas.
+        //    Svaret är detsamma som för en kod som har rätt form men inte finns.
+        if (!Departure.IsPublicCode(publicCode))
+        {
+            return null;
+        }
+
+        // 2. Finns en avgång med koden?
+        var departure = await _messages.GetPublicDepartureAsync(publicCode!);
+        if (departure is null)
+        {
+            return null;
+        }
+
+        // 3. Bara de meddelanden som är aktiva just nu visas: inte de som har gått ut (US-4.2, andra kriteriet)
+        //    och inte de som har tagits bort. Frågan ställs till entiteten, som äger regeln.
+        //    Nyast först, som i wireframe V8.
+        var all = await _messages.GetByDepartureAsync(departure.Id);
+        var visible = all
+            .Where(message => message.IsVisibleAt(utcNow))
+            .OrderByDescending(message => message.CreatedAt)
+            .ThenByDescending(message => message.Id)
+            // Här väljs vad som lämnar API:t: texten och tiden. Avsändaren och id-numren följer inte med.
+            .Select(message => new PublicMessage(message.Text, message.CreatedAt))
+            .ToList();
+
+        return new PublicDepartureMessages(departure.RouteName, departure.DepartsAt, visible);
+    }
+
     // Räknar ut tidpunkten som meddelandet visas till.
     // Ett meddelande visas aldrig längre än till ankomsten: när fartyget har kommit fram finns ingen kvar att läsa det.
     // Väljer skiftledaren två timmar när en timme återstår blir det alltså en timme.

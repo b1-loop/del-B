@@ -71,6 +71,15 @@ public class Departure
         return RandomNumberGenerator.GetString(PublicCodeAlphabet, PublicCodeLength);
     }
 
+    // Svarar på om avgången överlappar en tidsperiod, alltså om fartyget är ute på den här resan
+    // någon gång mellan "from" och "to". Används när admin lägger in en ny avgång:
+    // ett fartyg kan inte vara ute på två resor samtidigt.
+    // En resa som börjar i samma ögonblick som en annan slutar överlappar inte. Det är samma gräns som i IsOngoingAt.
+    public bool Overlaps(DateTime from, DateTime to)
+    {
+        return DepartsAt < to && from < ArrivesAt;
+    }
+
     // Svarar på om en text ser ut som en publik kod: rätt längd och bara tillåtna tecken.
     // Konstruktorn använder den, och passagerarsidan använder den för att avvisa påhittade koder
     // utan att fråga databasen (MB-4). All är en metod som svarar på om villkoret gäller varje tecken.

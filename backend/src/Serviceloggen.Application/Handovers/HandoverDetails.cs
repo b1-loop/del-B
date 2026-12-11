@@ -20,7 +20,13 @@ public record HandoverDetails(
     // Skillnaden mot HandedOverAt är det mätvärdet "kvitterad inom 30 minuter" räknas på.
     DateTime? AcknowledgedAt,
     // Problemen som följde med.
-    IReadOnlyList<HandoverIssueItem> Issues);
+    IReadOnlyList<HandoverIssueItem> Issues)
+{
+    // Sant om överlämningen är försenad: inte kvitterad efter 30 minuter (US-2.3). Då visar appen en påminnelse.
+    // Värdet beror på vad klockan är och hämtas därför inte ur databasen. HandoverService fyller i det
+    // med regeln i HandoverReminder, just innan svaret lämnas ut.
+    public bool IsOverdue { get; init; }
+}
 
 // Ett problem som följde med i en överlämning.
 // Vilka problem som står här är en ögonblicksbild: de som var öppna när skiftet lämnades över.

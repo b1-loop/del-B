@@ -100,7 +100,8 @@ public class HandoverService
     // Hämtar överlämningarna som väntar på att användaren ska kvittera dem (US-2.2, UC-4 steg 1 och 2).
     // En tom lista betyder att inget väntar. Det är inget fel.
     // Kastar ForbiddenException för alla andra roller än skiftledare (behörighetsmatrisen: bara skiftledare kvitterar).
-    public async Task<IReadOnlyList<HandoverDetails>> GetPendingAsync(CurrentUser user)
+    // Varje överlämning märks som försenad om den har väntat i mer än 30 minuter (US-2.3). Därför behövs klockan.
+    public async Task<IReadOnlyList<HandoverDetails>> GetPendingAsync(CurrentUser user, DateTime utcNow)
     {
         // Rollen står i token, så kontrollen kräver ingen fråga till databasen.
         if (user.Role != UserRole.ShiftLeader)
@@ -110,7 +111,9 @@ public class HandoverService
 
         // Vem frågan gäller kommer från token. Anropet har inget id att byta ut,
         // så ingen kan be om någon annans överlämningar.
-        return await _handovers.GetPendingForAsync(user.Id, user.WorkplaceId);
+        var pending = await _handovers.GetPendingForAsync(user.Id, user.WorkplaceId);
+
+        return MarkOverdue(pending, utcNow);
     }
 
     // Hämtar användarens egna senaste överlämningar, nyast först (US-2.2, andra kriteriet).
@@ -118,7 +121,8 @@ public class HandoverService
     // Listan hänger inte på att skiftet pågår: den som lämnade över vid skiftets slut ska kunna se
     // kvitteringen även efter att skiftet är över.
     // Kastar ForbiddenException för alla andra roller än skiftledare.
-    public async Task<IReadOnlyList<HandoverDetails>> GetSentAsync(CurrentUser user)
+    // Även här märks en överlämning som försenad om mottagaren inte har kvitterat den efter 30 minuter.
+    public async Task<IReadOnlyList<HandoverDetails>> GetSentAsync(CurrentUser user, DateTime utcNow)
     {
         if (user.Role != UserRole.ShiftLeader)
         {
@@ -126,7 +130,21 @@ public class HandoverService
         }
 
         // Vems överlämningar det gäller kommer från token. Anropet har inget id att byta ut.
-        return await _handovers.GetSentByAsync(user.Id, MaxSentHandovers);
+        var sent = await _handovers.GetSentByAsync(user.Id, MaxSentHandovers);
+
+        return MarkOverdue(sent, utcNow);
+    }
+
+    // Fyller i IsOverdue på varje överlämning i listan, med regeln i HandoverReminder.
+    // "with" skapar en kopia av en record där bara det angivna värdet är ändrat. Originalet rörs inte.
+    private static IReadOnlyList<HandoverDetails> MarkOverdue(IReadOnlyList<HandoverDetails> handovers, DateTime utcNow)
+    {
+        return handovers
+            .Select(handover => handover with
+            {
+                IsOverdue = HandoverReminder.IsOverdue(handover.HandedOverAt, handover.AcknowledgedAt, utcNow)
+            })
+            .ToList();
     }
 
     // Kvitterar en överlämning: sparar att användaren har läst den, och när (US-2.2, första kriteriet).

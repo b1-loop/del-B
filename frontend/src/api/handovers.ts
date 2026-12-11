@@ -64,6 +64,8 @@ export type HandoverDetails = {
   // Vem som kvitterade och när. Båda är null tills någon har kvitterat.
   acknowledgedByName: string | null
   acknowledgedAt: string | null
+  // Sant om överlämningen inte är kvitterad efter 30 minuter (US-2.3). API:t avgör det med sin egen klocka.
+  isOverdue: boolean
   issues: HandoverIssue[]
 }
 

@@ -225,6 +225,8 @@ function PendingHandover({ handover }: { handover: HandoverDetails }) {
       <small>
         Från {handover.handedOverByName} · {formatWhen(handover.handedOverAt)}
       </small>
+      {/* Påminnelsen (US-2.3): märker ut den överlämning som har väntat för länge. Den försvinner när jag har kvitterat. */}
+      {handover.isOverdue && outcome === 'waiting' && <p className="ack overdue">Har väntat i över 30 minuter</p>}
       <p className="description">{handover.comment}</p>
       <HandoverIssues handover={handover} />
 

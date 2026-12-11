@@ -64,6 +64,16 @@ server {
         proxy_hide_header X-Content-Type-Options;
     }
 
+    # TILLFÄLLIG MÄTPUNKT, tas bort i nästa PR (säkerhetsgenomgången, #39).
+    # Svarar med det nginx ser om den som anropar: avsändarens adress och de rubriker där en proxy brukar
+    # lägga besökarens riktiga adress. Den visar bara anroparens egna uppgifter och når aldrig API:t.
+    # Vi behöver veta det här för att kunna sätta ett tak per avsändare på inloggningen,
+    # och Renders dokumentation säger inte vad deras proxy skickar.
+    location = /api/_avsandare {
+        default_type text/plain;
+        return 200 "remote_addr=$remote_addr | x-forwarded-for=$http_x_forwarded_for | cf-connecting-ip=$http_cf_connecting_ip | true-client-ip=$http_true_client_ip | x-real-ip=$http_x_real_ip";
+    }
+
     # Allt annat är appen själv.
     location / {
         # Försök i tur och ordning: finns en fil med det namnet, lämna den (t.ex. /assets/index-abc.js).

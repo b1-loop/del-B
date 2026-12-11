@@ -73,7 +73,75 @@ Vill du se dem själv: logga in som ruttansvarig och öppna Mönster från start
 | Frontend | React + TypeScript |
 | Drift | Docker, Render och GitHub Actions |
 
-README:n fylls på under bygget med testkonton och hur man kör lokalt.
+## Köra lokalt
+Det finns två sätt. Det första kräver bara Docker och är det enklaste om du bara vill se appen.
+
+### 1. Hela appen i Docker
+Kräver [Docker Desktop](https://www.docker.com/products/docker-desktop/).
+
+```powershell
+# Skapa filen med lokala inställningar. Den checkas aldrig in.
+Copy-Item .env.example .env
+
+# Bygg och starta databasen, API:t och frontend.
+docker compose up -d --build
+```
+
+Öppna http://localhost:8080 och logga in med ett av [testkontona](#testkonton). Lösenordet är det som står som `SEED_TEST_PASSWORD` i din `.env`. Har du inte ändrat filen är det `byt-mig`.
+
+Databasen skapas och fylls med påhittad testdata första gången. Byt gärna värdena i `.env` mot egna, se kommentarerna i filen.
+
+```powershell
+# Stäng av. Datan finns kvar till nästa gång.
+docker compose down
+
+# Stäng av och ta bort databasen, om du vill börja om från en tom.
+docker compose down -v
+```
+
+### 2. Utvecklingsläge
+Kräver [.NET SDK 10](https://dotnet.microsoft.com/download), [Node 24](https://nodejs.org) och Docker Desktop. Databasen körs i Docker, API:t och frontend direkt på datorn.
+
+```powershell
+# 1. Starta bara databasen. Den lyssnar på port 5433.
+Copy-Item .env.example .env
+docker compose up -d db
+
+# 2. Ge API:t sina hemligheter. De sparas utanför repot (user secrets).
+#    Lösenordet i anslutningssträngen ska vara samma som POSTGRES_PASSWORD i .env.
+cd backend/src/Serviceloggen.Api
+dotnet user-secrets set "ConnectionStrings:Default" "Host=localhost;Port=5433;Database=serviceloggen;Username=serviceloggen;Password=byt-mig"
+dotnet user-secrets set "Jwt:Key" "en-egen-slumpad-nyckel-pa-minst-32-tecken"
+dotnet user-secrets set "Seed:TestPassword" "ett-eget-testlosenord"
+
+# 3. Starta API:t. Det kör migreringarna och fyller en tom databas. Det lyssnar på http://localhost:5205.
+dotnet run
+```
+
+I ett annat fönster:
+
+```powershell
+# 4. Starta frontend. Den lyssnar på http://localhost:5173 och skickar /api vidare till API:t.
+cd frontend
+npm install
+npm run dev
+```
+
+Öppna http://localhost:5173 och logga in med ett testkonto och lösenordet du satte som `Seed:TestPassword`.
+
+### Köra testerna
+```powershell
+# Backend: enhetstester och integrationstester. Integrationstesterna startar en egen
+# PostgreSQL i Docker (Testcontainers), så Docker Desktop måste vara igång.
+dotnet test backend/Serviceloggen.sln
+
+# Frontend
+cd frontend
+npm test
+npm run lint
+```
+
+Samma tester körs av GitHub Actions på varje pull request, se [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
 ## AI
 AI har använts i arbetet. Vad AI gjorde och vad jag själv tog ställning till står i [AI-loggen](docs/ai-logg.md). Instruktionerna som styr AI:n finns i [CLAUDE.md](CLAUDE.md).

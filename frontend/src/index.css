@@ -538,6 +538,18 @@ a.card:focus-visible {
   border-left-color: var(--amber);
 }
 
+/* Påminnelsen om en överlämning som har väntat i över 30 minuter (US-2.3). Röd kant och svagt röd bakgrund:
+   nu är det en varning, till skillnad från den gula rutan ovan. */
+.notice-link.reminder {
+  border-left-color: var(--red);
+  background: color-mix(in srgb, var(--red) 10%, var(--sunk));
+}
+
+/* Märkningen på en försenad överlämning på sidan Överlämning. */
+.ack.overdue {
+  color: var(--red);
+}
+
 .notice-link:hover,
 .notice-link:focus-visible {
   outline: 2px solid var(--buoy);

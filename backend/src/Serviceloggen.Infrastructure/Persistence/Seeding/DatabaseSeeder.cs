@@ -5,10 +5,11 @@ using Serviceloggen.Domain.Enums;
 
 namespace Serviceloggen.Infrastructure.Persistence.Seeding;
 
-// Fyller databasen med påhittad testdata. Klassen gör tre saker:
+// Fyller databasen med påhittad testdata. Klassen gör fyra saker:
 // 1. Grunddata (rutt, arbetsplatser, kategorier, testkonton) läggs in en gång, i en tom databas.
 // 2. Avgångar och skift fylls på runt dagens datum, varje gång appen startar.
 // 3. Exempelproblem läggs in en gång, tillsammans med grunddatan.
+// 4. Exempelöverlämningar från veckan som gick läggs in en gång, så att mätvärdena har något att räkna på.
 // Klassen ligger i Infrastructure, eftersom den arbetar direkt mot databasen.
 // All data är påhittad. Inga riktiga namn, fartyg eller kunder förekommer.
 public class DatabaseSeeder
@@ -79,6 +80,7 @@ public class DatabaseSeeder
         if (isEmptyDatabase)
         {
             await SeedExampleIssuesAsync(utcNow);
+            await SeedExampleHandoversAsync(utcNow);
         }
 
         // Bekräftar transaktionen. Först nu blir ändringarna bestående.
@@ -268,6 +270,95 @@ public class DatabaseSeeder
 
         // Historiken (händelserna) sparas automatiskt tillsammans med varje problem.
         _db.Issues.AddRange(earlierLock, brokenLock, cardTerminal, coffeeMachine, loungeWifi, oldLock, wrongSign, handDryer);
+
+        // Äldre, stängda problem från ungefär en och två månader tillbaka. De finns för mätvärde 1
+        // (andel återkommande problem per månad), som annars bara hade haft en månad att visa.
+        // De är stängda och äldre än 30 dagar, och ligger på egna platser. Därför ändrar de varken listorna
+        // över öppna problem, mönstervyns senaste 30 dagar eller vad som räknas som återkommande i dag (KF-6).
+        // Testdatan har inga avgångar så långt tillbaka, så de sparas utan avgång.
+        var elsa = userIds["2002"];
+
+        // Hjälpfunktion: ett problem som loggades för ett antal dagar sedan och stängdes två timmar senare
+        // av arbetsplatsens skiftledare. "recurring" sätts på dem som kom tillbaka på samma plats inom 30 dagar.
+        Issue Earlier(Workplace workplace, int reportedBy, int closedBy, string category, string location, string description,
+            string closingComment, int daysAgo, bool recurring = false)
+        {
+            var loggedAt = utcNow.AddDays(-daysAgo);
+            var issue = new Issue(workplace.Id, departureId: null, categoryIds[category], reportedBy, location, description, loggedAt);
+            if (recurring)
+            {
+                issue.MarkAsRecurring();
+            }
+
+            issue.Close(closedBy, IssueStatus.Resolved, closingComment, loggedAt.AddHours(2));
+            return issue;
+        }
+
+        _db.Issues.AddRange(
+            // Ungefär två månader sedan: sex problem, tre återkommande.
+            Earlier(ship, ida, anton, "Hytt", "Hytt 5120", "Duschen dränerar inte.", "Golvbrunnen rensades.", daysAgo: 70),
+            Earlier(ship, ida, anton, "Hytt", "Hytt 5120", "Vatten står kvar i duschen igen.", "Golvbrunnen rensades på nytt.", daysAgo: 64, recurring: true),
+            Earlier(ship, ida, anton, "Hytt", "Hytt 5120", "Duschen svämmar över.", "Vattenlåset byttes.", daysAgo: 57, recurring: true),
+            Earlier(ship, ida, anton, "Restaurang", "Buffé däck 8", "Kyldisken håller inte temperaturen.", "Termostaten justerades.", daysAgo: 60),
+            Earlier(terminal, omar, elsa, "Skyltning", "Gate B", "Skärmen vid gaten är svart.", "Skärmen startades om.", daysAgo: 66),
+            Earlier(terminal, omar, elsa, "Skyltning", "Gate B", "Skärmen vid gaten är svart igen.", "Strömkabeln byttes.", daysAgo: 59, recurring: true),
+            // Ungefär en månad sedan: fyra problem, ett återkommande.
+            Earlier(ship, ida, anton, "Wifi", "Bar däck 8", "Nätet tappar anslutningen.", "Accesspunkten startades om.", daysAgo: 40),
+            Earlier(ship, ida, anton, "Wifi", "Bar däck 8", "Nätet tappar anslutningen igen.", "Accesspunkten byttes ut.", daysAgo: 35, recurring: true),
+            Earlier(ship, ida, anton, "Övrigt", "Lekrum däck 9", "Lampan i taket blinkar.", "Lysröret byttes.", daysAgo: 38),
+            Earlier(terminal, omar, elsa, "Toalett", "Vänthall plan 2", "Tvålautomaten är tom.", "Tvål fylldes på.", daysAgo: 33));
+
+        await _db.SaveChangesAsync();
+    }
+
+    // Del 4: exempelöverlämningar från veckan som gick, för mätvärde 2 (andel överlämningar som kvitteras inom 30 minuter).
+    // De skapas med samma konstruktor och metod som appen använder, så samma regler gäller som för riktiga överlämningar.
+    // Alla är kvitterade. Då ligger ingen gammal överlämning och väntar i någons lista.
+    // Två av de åtta kvitterades för sent, så att mätvärdet inte blir 100 %. Siffrorna är påhittade.
+    private async Task SeedExampleHandoversAsync(DateTime utcNow)
+    {
+        var ship = await _db.Workplaces.SingleAsync(workplace => workplace.Name == ShipName);
+        var terminal = await _db.Workplaces.SingleAsync(workplace => workplace.Name == TerminalName);
+        var userIds = await _db.Users.ToDictionaryAsync(user => user.EmployeeNumber, user => user.Id);
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utcNow, SwedishTime));
+
+        // Varje rad är en överlämning från dagskiftet till nattskiftet: arbetsplats, de två skiftledarna,
+        // hur många dagar sedan, hur många minuter det tog innan den kvitterades, och kommentaren.
+        // Dagarna ligger före perioden som RefillScheduleAsync fyller på, så skiften här krockar inte med schemat.
+        var examples = new (Workplace Workplace, string DayLeader, string NightLeader, int DaysAgo, int MinutesToAcknowledge, string Comment)[]
+        {
+            (ship, "1002", "1003", 10, 4, "Lugnt skift. Inget särskilt att lämna över."),
+            (ship, "1002", "1003", 9, 9, "Kaffemaskinen på däck 8 är lagad. Håll ett öga på den."),
+            (ship, "1002", "1003", 8, 12, "Full båt i kväll. Extra personal i buffén från 19."),
+            (ship, "1002", "1003", 7, 18, "Tekniker kommer ombord i Kiel för wifi i baren."),
+            (ship, "1002", "1003", 6, 25, "Butiken stängde tidigt, kassasystemet uppdaterades."),
+            (ship, "1002", "1003", 5, 41, "Lugnt skift. Städningen av däck 9 är klar."),
+            (terminal, "2002", "2003", 4, 7, "Gate B fungerar igen efter kabelbytet."),
+            (terminal, "2002", "2003", 3, 95, "Sen ankomst i natt. Incheckningen öppnar 30 minuter senare."),
+        };
+
+        foreach (var example in examples)
+        {
+            var day = today.AddDays(-example.DaysAgo);
+            var dayLeader = userIds[example.DayLeader];
+            var nightLeader = userIds[example.NightLeader];
+
+            // Samma tider som i schemat: dag 06–18 och natt 18–06.
+            var dayShift = new Shift(example.Workplace.Id, dayLeader, ToUtc(day, 6, 0), ToUtc(day, 18, 0));
+            var nightShift = new Shift(example.Workplace.Id, nightLeader, ToUtc(day, 18, 0), ToUtc(day.AddDays(1), 6, 0));
+            _db.Shifts.AddRange(dayShift, nightShift);
+
+            // Skiften sparas först, eftersom överlämningen behöver deras id.
+            await _db.SaveChangesAsync();
+
+            // Överlämningen görs tio minuter innan dagskiftet slutar och kvitteras av nattens skiftledare.
+            // Inga öppna problem följer med. De här exemplen finns för tiderna, inte för innehållet.
+            var handedOverAt = ToUtc(day, 17, 50);
+            var handover = new Handover(dayShift.Id, nightShift.Id, dayLeader, example.Comment, handedOverAt, Array.Empty<int>());
+            handover.Acknowledge(nightLeader, handedOverAt.AddMinutes(example.MinutesToAcknowledge));
+            _db.Handovers.Add(handover);
+        }
+
         await _db.SaveChangesAsync();
     }
 

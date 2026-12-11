@@ -18,6 +18,30 @@ Appen körs hos [Render](https://render.com) på gratisnivån: https://servicelo
 - **Databasen innehåller bara påhittad testdata** och fylls automatiskt när den är tom.
 - Driftmiljön beskrivs i [`render.yaml`](render.yaml): en PostgreSQL-databas, API:t och frontend. Inga hemligheter står i repot. De skapas eller skrivs in hos Render (beslut 60 i [`docs/beslut.md`](docs/beslut.md)).
 
+## Mätvärden
+Del A:s tekniska plan har två mätvärden som ska visa om lösningen hjälper. De räknas fram ur databasen av API:t (`GET /api/routes/{id}/metrics`) och visas för den ruttansvariga längst ner på sidan Mönster.
+
+Avläst från den driftsatta appen den 11 december 2026, för rutten Göteborg–Kiel:
+
+| Mätvärde | Resultat | Mål i Del A |
+|---|---|---|
+| **1. Andel återkommande problem per månad** | oktober 50 % (3 av 6), november 25 % (1 av 4), december 14 % (1 av 7) | Ska minska över tid |
+| **2. Andel överlämningar som kvitteras inom 30 minuter** | 75 % (6 av 8) | Minst 90 % |
+
+Utöver månaderna i tabellen finns januari med 0 % (0 av 1): ett enda problem, som inte var återkommande.
+
+**Det här visar siffrorna inte.** All data är påhittad testdata som läggs in när databasen skapas. Siffrorna visar att mätningen fungerar på riktigt, mot den driftsatta databasen och med testade regler. De visar inte att lösningen hjälper. Att andelen återkommande sjunker och att överlämningarna hamnar under målet är valt i testdatan, inte uppmätt i en verksamhet. Datumen i testdatan räknas från dagen databasen fylls, så månaderna flyttar sig om databasen skapas om en annan dag.
+
+**Så räknas de** (beslut 62 i [`docs/beslut.md`](docs/beslut.md)):
+
+- Ett problem räknas till den månad det loggades, i svensk tid. En månad utan problem visas inte alls.
+- En överlämning är i tid om den kvitterades inom 30 minuter. Exakt 30 minuter räknas som i tid.
+- En överlämning som aldrig kvitteras räknas som för sen när 30 minuter har gått. Annars hade andelen kunnat bli 100 % av att ingen läser.
+- Finns det inget att räkna på visas ingen andel. "0 av 0" är inte samma sak som 0 %.
+- Bara den som är ansvarig för rutten får se värdena. Alla andra får 403.
+
+Vill du se dem själv: logga in som ruttansvarig och öppna Mönster från startsidan.
+
 ## Teknik
 | Del | Val |
 |---|---|
@@ -26,7 +50,7 @@ Appen körs hos [Render](https://render.com) på gratisnivån: https://servicelo
 | Frontend | React + TypeScript |
 | Drift | Docker, Render och GitHub Actions |
 
-README:n fylls på under bygget med testkonton, hur man kör lokalt och mätvärden.
+README:n fylls på under bygget med testkonton och hur man kör lokalt.
 
 ## AI
 AI har använts i arbetet. Vad AI gjorde och vad jag själv tog ställning till står i [AI-loggen](docs/ai-logg.md). Instruktionerna som styr AI:n finns i [CLAUDE.md](CLAUDE.md).

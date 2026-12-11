@@ -287,6 +287,142 @@ public class PassengerMessageServiceTests
         Assert.Equal(["DepartsAt", "Messages", "RouteName"], typeof(PublicDepartureMessages).GetProperties().Select(property => property.Name).Order());
     }
 
+    // ---- US-4.3: skiftledaren ser de aktiva meddelandena och tar bort ett ----
+
+    private static readonly CurrentUser Maja = new(9, UserRole.ShiftLeader, WorkplaceId: ShipId);
+    private static readonly CurrentUser OtherShipsLeader = new(30, UserRole.ShiftLeader, WorkplaceId: OtherShipId);
+
+    // Listan har samma meddelanden som passagerarna ser, nyast först, med id och sluttid.
+    [Fact]
+    public async Task GetActive_ShiftLeader_SeesActiveMessagesNewestFirstWithIdAndEndTime()
+    {
+        await _service.SendAsync(Anton, OngoingDepartureId, new SendPassengerMessageRequest("Första.", MessageDuration.ThirtyMinutes), Now);
+        var second = await _service.SendAsync(Anton, OngoingDepartureId, new SendPassengerMessageRequest("Andra.", MessageDuration.TwoHours), Now.AddMinutes(10));
+
+        var list = await _service.GetActiveAsync(Anton, OngoingDepartureId, Now.AddMinutes(20));
+
+        Assert.Equal(["Andra.", "Första."], list.Select(item => item.Text));
+        Assert.Equal(second.Id, list[0].Id);
+        Assert.Equal(Now.AddMinutes(10), list[0].SentAt);
+        Assert.Equal(Now.AddMinutes(130), list[0].VisibleUntil);
+    }
+
+    // Ett meddelande som har gått ut står inte i listan.
+    [Fact]
+    public async Task GetActive_ExpiredMessage_IsNotListed()
+    {
+        await _service.SendAsync(Anton, OngoingDepartureId, new SendPassengerMessageRequest("Kort.", MessageDuration.ThirtyMinutes), Now);
+
+        Assert.Empty(await _service.GetActiveAsync(Anton, OngoingDepartureId, Now.AddMinutes(30)));
+    }
+
+    [Theory]
+    [InlineData(UserRole.Staff)]
+    [InlineData(UserRole.RouteManager)]
+    [InlineData(UserRole.Admin)]
+    public async Task GetActive_AnyRoleButShiftLeader_ThrowsForbidden(UserRole role)
+    {
+        var user = new CurrentUser(20, role, WorkplaceId: role == UserRole.Staff ? ShipId : null);
+
+        var exception = await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetActiveAsync(user, OngoingDepartureId, Now));
+
+        Assert.Equal(PassengerMessageService.OnlyShiftLeadersManage, exception.Message);
+    }
+
+    [Theory]
+    [InlineData(OtherShipDepartureId)]
+    [InlineData(9999)]
+    public async Task GetActive_AnotherShipsDepartureOrOneThatDoesNotExist_ThrowsTheSameForbidden(int departureId)
+    {
+        var exception = await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetActiveAsync(Anton, departureId, Now));
+
+        Assert.Equal(PassengerMessageService.NotYourMessages, exception.Message);
+    }
+
+    // Kriteriet i US-4.3: efter "Ta bort" finns meddelandet inte kvar på den publika sidan. Det andra ligger kvar.
+    [Fact]
+    public async Task Remove_ShiftLeader_MessageDisappearsFromThePublicPage()
+    {
+        var wrong = await _service.SendAsync(Anton, OngoingDepartureId, new SendPassengerMessageRequest("Restaurangen stänger 21:00.", MessageDuration.TwoHours), Now);
+        await _service.SendAsync(Anton, OngoingDepartureId, new SendPassengerMessageRequest("Butiken är stängd.", MessageDuration.TwoHours), Now);
+
+        await _service.RemoveAsync(Anton, wrong.Id);
+
+        var page = await _service.GetForPassengersAsync("abcd2345", Now.AddMinutes(5));
+        Assert.Equal(["Butiken är stängd."], page!.Messages.Select(message => message.Text));
+        Assert.Equal(1, _messages.SaveCount);
+
+        // Raden finns kvar, märkt som borttagen. Ingenting raderas.
+        Assert.Equal(2, _messages.Saved.Count);
+        Assert.True(_messages.Saved.Single(message => message.Id == wrong.Id).Removed);
+    }
+
+    // Det borttagna står inte heller kvar i skiftledarens lista.
+    [Fact]
+    public async Task Remove_MessageDisappearsFromTheShiftLeadersList()
+    {
+        var sent = await _service.SendAsync(Anton, OngoingDepartureId, ValidRequest, Now);
+
+        await _service.RemoveAsync(Anton, sent.Id);
+
+        Assert.Empty(await _service.GetActiveAsync(Anton, OngoingDepartureId, Now.AddMinutes(1)));
+    }
+
+    // En annan skiftledare på samma fartyg får ta bort det Anton skickade, t.ex. nästa skift.
+    [Fact]
+    public async Task Remove_AnotherShiftLeaderOnTheSameShip_IsAllowed()
+    {
+        var sent = await _service.SendAsync(Anton, OngoingDepartureId, ValidRequest, Now);
+
+        await _service.RemoveAsync(Maja, sent.Id);
+
+        Assert.True(_messages.Saved.Single().Removed);
+    }
+
+    // Att ta bort samma meddelande en gång till är inget fel.
+    [Fact]
+    public async Task Remove_AlreadyRemoved_SucceedsAgain()
+    {
+        var sent = await _service.SendAsync(Anton, OngoingDepartureId, ValidRequest, Now);
+        await _service.RemoveAsync(Anton, sent.Id);
+
+        await _service.RemoveAsync(Maja, sent.Id);
+
+        Assert.True(_messages.Saved.Single().Removed);
+    }
+
+    // Personal, ruttansvarig och admin får inte ta bort (KF-1). Meddelandet ligger kvar.
+    [Theory]
+    [InlineData(UserRole.Staff)]
+    [InlineData(UserRole.RouteManager)]
+    [InlineData(UserRole.Admin)]
+    public async Task Remove_AnyRoleButShiftLeader_ThrowsForbiddenAndMessageStays(UserRole role)
+    {
+        var sent = await _service.SendAsync(Anton, OngoingDepartureId, ValidRequest, Now);
+        var user = new CurrentUser(20, role, WorkplaceId: role == UserRole.Staff ? ShipId : null);
+
+        var exception = await Assert.ThrowsAsync<ForbiddenException>(() => _service.RemoveAsync(user, sent.Id));
+
+        Assert.Equal(PassengerMessageService.OnlyShiftLeadersManage, exception.Message);
+        Assert.False(_messages.Saved.Single().Removed);
+        Assert.Equal(0, _messages.SaveCount);
+    }
+
+    // Ett annat fartygs skiftledare får inte ta bort, och får samma nej som för ett meddelande som inte finns.
+    [Fact]
+    public async Task Remove_AnotherShipsMessageOrOneThatDoesNotExist_ThrowsTheSameForbidden()
+    {
+        var sent = await _service.SendAsync(Anton, OngoingDepartureId, ValidRequest, Now);
+
+        var anotherShips = await Assert.ThrowsAsync<ForbiddenException>(() => _service.RemoveAsync(OtherShipsLeader, sent.Id));
+        var missing = await Assert.ThrowsAsync<ForbiddenException>(() => _service.RemoveAsync(OtherShipsLeader, 9999));
+
+        Assert.Equal(PassengerMessageService.NotYourMessage, anotherShips.Message);
+        Assert.Equal(anotherShips.Message, missing.Message);
+        Assert.False(_messages.Saved.Single().Removed);
+        Assert.Equal(0, _messages.SaveCount);
+    }
+
     // Ett låtsasrepository ("fake"): håller avgångar och sparade meddelanden i minnet,
     // och skriver upp vilka avgångar som har efterfrågats.
     private sealed class FakePassengerMessageRepository : IPassengerMessageRepository
@@ -325,8 +461,23 @@ public class PassengerMessageServiceTests
             return Task.FromResult(result);
         }
 
+        public int SaveCount { get; private set; }
+
+        public Task<PassengerMessage?> GetByIdAsync(int messageId)
+        {
+            return Task.FromResult(Saved.SingleOrDefault(message => message.Id == messageId));
+        }
+
+        public Task SaveChangesAsync()
+        {
+            SaveCount++;
+            return Task.CompletedTask;
+        }
+
+        // Databasen ger varje nytt meddelande ett id. Här görs det med en räknare och reflektion.
         public Task AddAsync(PassengerMessage message)
         {
+            typeof(PassengerMessage).GetProperty(nameof(PassengerMessage.Id))!.SetValue(message, Saved.Count + 1);
             Saved.Add(message);
             return Task.CompletedTask;
         }

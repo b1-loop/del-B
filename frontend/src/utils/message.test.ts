@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { counterText, durationChoices } from './message.ts'
+import { counterText, durationChoices, messageTimes } from './message.ts'
 
 // Tester för räknaren och tidsvalen i vyn "Meddelande" (US-4.1, wireframe V7).
 // Tiderna är i UTC. I december är svensk tid en timme före, så 19:00 UTC visas som 20:00.
@@ -42,5 +42,21 @@ describe('durationChoices', () => {
 
   it('har bara "Till ankomst" kvar när mindre än en halvtimme återstår', () => {
     expect(durationChoices(now, '2026-12-10T19:20:00Z')).toEqual([{ value: 'UntilArrival', label: 'Till ankomst (20:20)' }])
+  })
+})
+
+describe('messageTimes', () => {
+  const now = new Date('2026-12-10T19:00:00Z')
+
+  it('visar när meddelandet skickades och hur länge det visas', () => {
+    const message = { sentAt: '2026-12-10T18:30:00Z', visibleUntil: '2026-12-10T20:30:00Z' }
+
+    expect(messageTimes(message, now)).toBe('Skickat 19:30 · visas till 21:30')
+  })
+
+  it('skriver ut datumet när sluttiden är en annan dag', () => {
+    const message = { sentAt: '2026-12-10T18:30:00Z', visibleUntil: '2026-12-11T08:15:00Z' }
+
+    expect(messageTimes(message, now)).toBe('Skickat 19:30 · visas till 11 dec 09:15')
   })
 })

@@ -42,7 +42,7 @@ type ProblemDetails = {
 
 // Valen för ett anrop. Utan method blir det GET.
 type ApiOptions = {
-  method?: 'GET' | 'POST'
+  method?: 'GET' | 'POST' | 'DELETE'
   // Det som ska skickas. Görs om till JSON.
   body?: unknown
   // Sant för anrop till den publika delen av API:t. Då skickas ingen token med, även om någon är inloggad:

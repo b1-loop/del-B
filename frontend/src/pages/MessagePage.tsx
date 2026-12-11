@@ -12,6 +12,7 @@ import { Loading } from '../components/Loading.tsx'
 import { counterText, durationChoices, MAX_MESSAGE_LENGTH } from '../utils/message.ts'
 import { formatWhen } from '../utils/time.ts'
 import { describeWorkplace } from '../utils/workplace.ts'
+import { ActiveMessages } from './ActiveMessages.tsx'
 
 // Sidan på adressen /meddelande (US-4.1, wireframe V7): skiftledaren skickar ett kort meddelande
 // till passagerarna på fartygets pågående avgång.
@@ -53,6 +54,9 @@ function MessageForm({ workplaceId }: { workplaceId: number }) {
 
   // Kvittot för det senast skickade meddelandet. null betyder att inget har skickats än.
   const [sent, setSent] = useState<SentMessage | null>(null)
+
+  // Räknas upp varje gång ett meddelande har skickats. Listan under formuläret hämtas då om.
+  const [sentCount, setSentCount] = useState(0)
 
   // Hämtar arbetsplatsen när sidan visas. Samma mönster som i formuläret "Logga problem".
   useEffect(() => {
@@ -97,6 +101,7 @@ function MessageForm({ workplaceId }: { workplaceId: number }) {
       // Skickat. Fältet töms, så att samma text inte skickas en gång till av misstag.
       setSent(receipt)
       setText('')
+      setSentCount((current) => current + 1)
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 401) {
         logout()
@@ -150,58 +155,63 @@ function MessageForm({ workplaceId }: { workplaceId: number }) {
             // Då finns inga passagerare ombord att skriva till, och API:t hade svarat nej.
             <p className="empty">Ingen avgång pågår just nu. Meddelanden kan bara skickas under en pågående avgång.</p>
           ) : (
-            // noValidate stänger av webbläsarens egna felbubblor. Vi visar API:ts fel själva, på svenska.
-            <form className="form" onSubmit={handleSubmit} noValidate>
-              <label>
-                Meddelande
-                <textarea
-                  value={text}
-                  onChange={(event) => setText(event.target.value)}
-                  placeholder="t.ex. Restaurangen stänger 21:00 ikväll."
-                  rows={4}
-                  maxLength={MAX_MESSAGE_LENGTH}
-                  disabled={isSending}
-                />
-                {/* Räknaren från wireframen: "34 / 200 tecken". */}
-                <small className="counter">{counterText(text)}</small>
-              </label>
+            <>
+              {/* noValidate stänger av webbläsarens egna felbubblor. Vi visar API:ts fel själva, på svenska. */}
+              <form className="form" onSubmit={handleSubmit} noValidate>
+                <label>
+                  Meddelande
+                  <textarea
+                    value={text}
+                    onChange={(event) => setText(event.target.value)}
+                    placeholder="t.ex. Restaurangen stänger 21:00 ikväll."
+                    rows={4}
+                    maxLength={MAX_MESSAGE_LENGTH}
+                    disabled={isSending}
+                  />
+                  {/* Räknaren från wireframen: "34 / 200 tecken". */}
+                  <small className="counter">{counterText(text)}</small>
+                </label>
 
-              <label>
-                Visas till
-                <select value={chosen} onChange={(event) => setVisibleFor(event.target.value as MessageDuration)} disabled={isSending}>
-                  {choices.map((choice) => (
-                    <option key={choice.value} value={choice.value}>
-                      {choice.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <label>
+                  Visas till
+                  <select value={chosen} onChange={(event) => setVisibleFor(event.target.value as MessageDuration)} disabled={isSending}>
+                    {choices.map((choice) => (
+                      <option key={choice.value} value={choice.value}>
+                        {choice.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
 
-              {formError && (
-                <div className="error" role="alert">
-                  {formError}
-                </div>
-              )}
+                {formError && (
+                  <div className="error" role="alert">
+                    {formError}
+                  </div>
+                )}
 
-              {/* Kvittot. role="status" gör att en skärmläsare läser upp det utan att avbryta användaren.
-                  Tiden kommer från API:t och inte från listan ovan, så att den säkert är den som gäller. */}
-              {sent && (
-                <p className="notice done" role="status">
-                  <b>Meddelandet är skickat.</b> Passagerarna ser det till {formatWhen(sent.visibleUntil)}.
-                </p>
-              )}
+                {/* Kvittot. role="status" gör att en skärmläsare läser upp det utan att avbryta användaren.
+                    Tiden kommer från API:t och inte från listan ovan, så att den säkert är den som gäller. */}
+                {sent && (
+                  <p className="notice done" role="status">
+                    <b>Meddelandet är skickat.</b> Passagerarna ser det till {formatWhen(sent.visibleUntil)}.
+                  </p>
+                )}
 
-              <button className="btn" type="submit" disabled={isSending}>
-                {isSending ? 'Skickar…' : 'Skicka'}
-              </button>
+                <button className="btn" type="submit" disabled={isSending}>
+                  {isSending ? 'Skickar…' : 'Skicka'}
+                </button>
 
-              {/* Länken från wireframen: avgångens publika sida, så som passagerarna ser den (US-4.2).
-                  Den öppnas i en ny flik, så att det som står i formuläret ligger kvar.
-                  rel="noreferrer" gör att den nya fliken inte får veta vilken sida länken kom ifrån. */}
-              <a className="text-link" href={`/resa/${departure.publicCode}`} target="_blank" rel="noreferrer">
-                Se som passagerare
-              </a>
-            </form>
+                {/* Länken från wireframen: avgångens publika sida, så som passagerarna ser den (US-4.2).
+                    Den öppnas i en ny flik, så att det som står i formuläret ligger kvar.
+                    rel="noreferrer" gör att den nya fliken inte får veta vilken sida länken kom ifrån. */}
+                <a className="text-link" href={`/resa/${departure.publicCode}`} target="_blank" rel="noreferrer">
+                  Se som passagerare
+                </a>
+              </form>
+
+              {/* Det passagerarna ser just nu, med en knapp för att ta bort (US-4.3). */}
+              <ActiveMessages departureId={departure.id} refreshKey={sentCount} />
+            </>
           )}
         </>
       )}

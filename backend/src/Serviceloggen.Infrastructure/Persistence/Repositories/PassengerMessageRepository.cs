@@ -49,6 +49,19 @@ public class PassengerMessageRepository : IPassengerMessageRepository
             .ToListAsync();
     }
 
+    // Hämtar ett meddelande för att ändra det. Här används inte AsNoTracking:
+    // EF Core ska hålla reda på meddelandet, så att ändringen kan sparas med SaveChangesAsync.
+    public async Task<PassengerMessage?> GetByIdAsync(int messageId)
+    {
+        return await _db.PassengerMessages.SingleOrDefaultAsync(message => message.Id == messageId);
+    }
+
+    // Sparar ändringarna på de meddelanden som EF Core håller reda på.
+    public async Task SaveChangesAsync()
+    {
+        await _db.SaveChangesAsync();
+    }
+
     // Sparar ett nytt meddelande. När SaveChangesAsync är klar har databasen gett meddelandet dess id.
     public async Task AddAsync(PassengerMessage message)
     {

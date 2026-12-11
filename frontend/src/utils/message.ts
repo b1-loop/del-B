@@ -46,3 +46,9 @@ export function durationChoices(now: Date, arrivesAtIso: string): DurationChoice
 
   return choices
 }
+
+// Raden under ett meddelande i skiftledarens lista: "Skickat 13:28 · visas till 15:04".
+// "now" går att skicka in för att funktionen ska kunna provas med en fast tid.
+export function messageTimes(message: { sentAt: string; visibleUntil: string }, now: Date = new Date()): string {
+  return `Skickat ${formatWhen(message.sentAt, now)} · visas till ${formatWhen(message.visibleUntil, now)}`
+}

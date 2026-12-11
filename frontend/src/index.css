@@ -585,3 +585,13 @@ a.card:focus-visible {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* Raden med knappar under ett meddelande i skiftledarens lista: "Ta bort", eller frågan med "Ja, ta bort" och "Avbryt".
+   flex-wrap låter knapparna hamna på en ny rad om skärmen är smal. */
+.message-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}

@@ -19,6 +19,19 @@ public class DeparturesController : ControllerBase
         _messageService = messageService;
     }
 
+    // GET /api/departures/{id}/messages
+    // Avgångens aktiva meddelanden, nyast först, för skiftledaren som ska kunna ta bort ett av dem (US-4.3).
+    // Det är samma meddelanden som passagerarna ser, men med id och sluttid.
+    // Svarar 403 om användaren inte är skiftledare, eller om avgången inte hör till hens fartyg eller inte finns.
+    // Svarar 401 utan giltig token.
+    [HttpGet("{id:int}/messages")]
+    public async Task<IActionResult> GetActiveMessages(int id)
+    {
+        var messages = await _messageService.GetActiveAsync(User.ToCurrentUser(), id, DateTime.UtcNow);
+
+        return Ok(messages);
+    }
+
     // POST /api/departures/{id}/messages
     // Skickar ett meddelande till passagerarna på avgången (US-4.1, UC-6).
     // Anropet innehåller bara texten och hur länge den ska visas.

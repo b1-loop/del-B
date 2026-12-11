@@ -47,3 +47,26 @@ export type PublicDepartureMessages = {
 export function getPublicMessages(publicCode: string): Promise<PublicDepartureMessages> {
   return api<PublicDepartureMessages>(`/public/departures/${encodeURIComponent(publicCode)}/messages`, { anonymous: true })
 }
+
+// Ett aktivt meddelande så som skiftledaren ser det. Speglar backendens ActiveMessageItem.
+// Till skillnad från PublicMessage har det id-numret, som behövs för att kunna ta bort det.
+export type ActiveMessage = {
+  id: number
+  text: string
+  // När meddelandet skickades och hur länge det visas, som text i UTC.
+  sentAt: string
+  visibleUntil: string
+}
+
+// Hämtar avgångens aktiva meddelanden, nyast först (US-4.3).
+// Ger 403 (ett ApiError) för alla andra än skiftledare på avgångens fartyg.
+export function getActiveMessages(departureId: number): Promise<ActiveMessage[]> {
+  return api<ActiveMessage[]>(`/departures/${departureId}/messages`)
+}
+
+// Tar bort ett meddelande från passagerarsidan (US-4.3). API:t svarar 204, alltså utan innehåll,
+// och därför är svaret "void": det finns inget att lämna tillbaka.
+// Ger 403 (ett ApiError) för alla andra än skiftledare på meddelandets fartyg.
+export function removeMessage(messageId: number): Promise<void> {
+  return api<void>(`/messages/${messageId}`, { method: 'DELETE' })
+}

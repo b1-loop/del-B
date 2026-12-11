@@ -39,6 +39,10 @@ describe('departureTimes', () => {
     expect(departureTimes({ departsAt: '2026-12-12T17:45:00Z', arrivesAt: '2026-12-13T08:15:00Z' }, now)).toBe('12 dec 18:45 – 13 dec 09:15')
   })
 
+  it('skriver ut årtalet för en avgång som går ett annat år', () => {
+    expect(departureTimes({ departsAt: '2027-06-29T06:00:00Z', arrivesAt: '2027-06-29T10:00:00Z' }, now)).toBe('29 juni 2027 08:00 – 12:00')
+  })
+
   it('skriver bara klockslag för en resa som går i dag', () => {
     expect(departureTimes({ departsAt: '2026-12-10T20:00:00Z', arrivesAt: '2026-12-10T22:00:00Z' }, now)).toBe('21:00 – 23:00')
   })

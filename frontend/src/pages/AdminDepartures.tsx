@@ -8,8 +8,9 @@ import { ErrorMessage } from '../components/ErrorMessage.tsx'
 import { Loading } from '../components/Loading.tsx'
 import { departureTimes, swedishTimeToUtc } from '../utils/adminDeparture.ts'
 
-// Hur många avgångar listan visar som mest. Testdatan har en tidtabell långt fram, och admin behöver se de närmaste.
-const MAX_SHOWN = 20
+// Hur många avgångar listan visar som mest. Taket är högt satt med flit: admin ska kunna se avgången som just lades in,
+// även när den ligger längst fram i tiden. Det finns bara som skydd mot en lista som växer utan slut.
+const MAX_SHOWN = 100
 
 type LoadState =
   | { status: 'loading' }

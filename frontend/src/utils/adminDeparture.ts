@@ -1,4 +1,4 @@
-import { formatWhen } from './time.ts'
+import { formatFullDate, formatTime, formatWhen } from './time.ts'
 
 // Rena funktioner till adminvyn för avgångar (#49). De ligger här för att kunna provas med fasta tider.
 
@@ -48,6 +48,17 @@ export function swedishTimeToUtc(localValue: string): string | null {
 }
 
 // Raden med tider i listan över avgångar: "12 dec 08:00 – 12:00", eller med datum på båda när resan går över midnatt.
+// En avgång som går ett annat år än i år får årtalet utskrivet, "29 juni 2027 08:00 – 12:00",
+// så att en avgång nästa sommar inte ser ut att gå i år.
 export function departureTimes(departure: { departsAt: string; arrivesAt: string }, now: Date = new Date()): string {
-  return `${formatWhen(departure.departsAt, now)} – ${formatWhen(departure.arrivesAt, new Date(departure.departsAt))}`
+  // De fyra sista tecknen i "29 juni 2027" är årtalet, räknat i svensk tid.
+  const departureYear = formatFullDate(departure.departsAt).slice(-4)
+  const thisYear = formatFullDate(now.toISOString()).slice(-4)
+
+  const start =
+    departureYear === thisYear
+      ? formatWhen(departure.departsAt, now)
+      : `${formatFullDate(departure.departsAt)} ${formatTime(departure.departsAt)}`
+
+  return `${start} – ${formatWhen(departure.arrivesAt, new Date(departure.departsAt))}`
 }

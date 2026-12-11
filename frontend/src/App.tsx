@@ -9,6 +9,7 @@ import { HomePage } from './pages/HomePage.tsx'
 import { IssuePage } from './pages/IssuePage.tsx'
 import { LogIssuePage } from './pages/LogIssuePage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
+import { MessagePage } from './pages/MessagePage.tsx'
 import { PatternsPage } from './pages/PatternsPage.tsx'
 import { WorkplacePage } from './pages/WorkplacePage.tsx'
 
@@ -60,6 +61,8 @@ function App() {
           <Route path="/logga" element={<LogIssuePage />} />
           {/* Skiftledarens överlämning till nästa skift. API:t nekar alla andra roller. */}
           <Route path="/overlamning" element={<HandoverPage />} />
+          {/* Skiftledarens meddelande till passagerarna på den pågående avgången (US-4.1). API:t nekar alla andra roller. */}
+          <Route path="/meddelande" element={<MessagePage />} />
           {/* Ruttansvarigs mönstervy för en rutt (US-3.2). API:t nekar alla som inte ansvarar för rutten. */}
           <Route path="/rutter/:id/monster" element={<PatternsPage />} />
         </Route>

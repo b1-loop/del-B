@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+
 namespace Serviceloggen.Domain.Entities;
 
 // En avgång är en resa med ett bestämt fartyg, från avgångstid till ankomsttid.
@@ -20,9 +22,28 @@ public class Departure
     // När fartyget kommer fram, i UTC.
     public DateTime ArrivesAt { get; private set; }
 
+    // Koden i adressen till avgångens publika sida, där passagerarna läser meddelanden utan att logga in (US-4.2).
+    // Den är slumpad och inte avgångens id. Id-nummer går i ordning, så den som har sett avgång 12 hade kunnat
+    // prova 11 och 13. En slumpad kod säger ingenting om de andra avgångarna (MB-4).
+    public string PublicCode { get; private set; }
+
+    // Kodens längd, och tecknen den får bestå av. Tecken som är lätta att blanda ihop när någon
+    // läser av koden är borttagna: l, i och 1, samt o och 0.
+    public const int PublicCodeLength = 8;
+    public const string PublicCodeAlphabet = "abcdefghjkmnpqrstuvwxyz23456789";
+
     // Skapar en ny avgång. Tiderna måste vara i UTC, och ankomsten måste ligga efter avgången.
-    public Departure(int routeId, int shipId, DateTime departsAt, DateTime arrivesAt)
+    // Koden skickas in i stället för att slumpas här inne, så att ett test kan bestämma den.
+    // Den som skapar en avgång tar en ny kod med Departure.NewPublicCode().
+    public Departure(int routeId, int shipId, DateTime departsAt, DateTime arrivesAt, string publicCode)
     {
+        // Koden måste ha rätt längd och bara tillåtna tecken. All är en metod som svarar på om villkoret gäller varje tecken.
+        if (publicCode is null || publicCode.Length != PublicCodeLength || !publicCode.All(PublicCodeAlphabet.Contains))
+        {
+            throw new ArgumentException(
+                $"Den publika koden måste vara {PublicCodeLength} tecken ur {PublicCodeAlphabet}.", nameof(publicCode));
+        }
+
         // Kind talar om vilken sorts tid det är. Vi kräver UTC, så att lokal tid aldrig råkar sparas.
         if (departsAt.Kind != DateTimeKind.Utc || arrivesAt.Kind != DateTimeKind.Utc)
         {
@@ -39,6 +60,16 @@ public class Departure
         ShipId = shipId;
         DepartsAt = departsAt;
         ArrivesAt = arrivesAt;
+        PublicCode = publicCode;
+    }
+
+    // Slumpar en ny publik kod. RandomNumberGenerator är operativsystemets slumpkälla för säkerhet.
+    // Den vanliga Random duger inte här: dess tal går att räkna ut för den som har sett några av dem.
+    // Åtta tecken ur 31 ger ungefär 850 miljarder möjliga koder, så en kod går inte att gissa sig till.
+    // "static" betyder att metoden hör till klassen och anropas utan att en avgång finns: Departure.NewPublicCode().
+    public static string NewPublicCode()
+    {
+        return RandomNumberGenerator.GetString(PublicCodeAlphabet, PublicCodeLength);
     }
 
     // Svarar på om avgången pågår vid en viss tidpunkt.

@@ -562,3 +562,12 @@ a.card:focus-visible {
   color: var(--accent);
   font-weight: 600;
 }
+
+/* Teckenräknaren under meddelandefältet (wireframe V7): liten, dämpad och högerställd,
+   med samma typsnitt som tider och små etiketter. */
+.counter {
+  align-self: flex-end;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.78rem;
+}

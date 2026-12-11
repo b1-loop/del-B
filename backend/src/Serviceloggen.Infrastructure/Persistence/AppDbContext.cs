@@ -29,6 +29,7 @@ public class AppDbContext : DbContext
     public DbSet<User> Users => Set<User>();
 
     public DbSet<Departure> Departures => Set<Departure>();
+    public DbSet<PassengerMessage> PassengerMessages => Set<PassengerMessage>();
 
     // Historiken (IssueEvent) har ingen egen DbSet. Den nås alltid genom sitt problem,
     // så att ingen kod kan ändra eller ta bort en händelse för sig (MB-2).

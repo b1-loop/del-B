@@ -43,6 +43,14 @@ export function HomePage() {
             </Link>
           )}
 
+          {/* Bara skiftledaren skickar meddelanden till passagerarna (US-4.1, KF-1). Samma tanke som ovan:
+              knappen visas inte för personalen, och API:t svarar 403 om de ändå försöker (MB-5). */}
+          {user.role === 'ShiftLeader' && (
+            <Link className="btn ghost" to="/meddelande">
+              Meddelande till passagerare
+            </Link>
+          )}
+
           {/* Arkivet med arbetsplatsens stängda problem (US-3.3, wireframe V2). Både personal och skiftledare får söka. */}
           <Link className="btn ghost" to={`/arbetsplatser/${user.workplaceId}/arkiv`}>
             Arkiv

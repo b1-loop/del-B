@@ -17,7 +17,7 @@ namespace Serviceloggen.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -57,6 +57,11 @@ namespace Serviceloggen.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("DepartsAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("PublicCode")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
                     b.Property<int>("RouteId")
                         .HasColumnType("integer");
 
@@ -64,6 +69,9 @@ namespace Serviceloggen.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("PublicCode")
+                        .IsUnique();
 
                     b.HasIndex("RouteId");
 
@@ -81,6 +89,7 @@ namespace Serviceloggen.Infrastructure.Persistence.Migrations
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
                     b.Property<DateTime?>("AcknowledgedAt")
+                        .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<int?>("AcknowledgedById")
@@ -237,6 +246,43 @@ namespace Serviceloggen.Infrastructure.Persistence.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("IssueEvents", (string)null);
+                });
+
+            modelBuilder.Entity("Serviceloggen.Domain.Entities.PassengerMessage", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("CreatedById")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("DepartureId")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("Removed")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime>("VisibleUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedById");
+
+                    b.HasIndex("DepartureId");
+
+                    b.ToTable("PassengerMessages");
                 });
 
             modelBuilder.Entity("Serviceloggen.Domain.Entities.Route", b =>
@@ -476,6 +522,21 @@ namespace Serviceloggen.Infrastructure.Persistence.Migrations
                     b.HasOne("Serviceloggen.Domain.Entities.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Serviceloggen.Domain.Entities.PassengerMessage", b =>
+                {
+                    b.HasOne("Serviceloggen.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Serviceloggen.Domain.Entities.Departure", null)
+                        .WithMany()
+                        .HasForeignKey("DepartureId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

@@ -52,6 +52,13 @@ server {
         # talar om vilken webbplats anslutningen gäller. Gör ingen skillnad över http.
         proxy_ssl_server_name on;
 
+        # Den delade nyckeln som visar för API:t att anropet kommer härifrån och inte direkt från internet.
+        # Värdet kommer från miljövariabeln PROXY_KEY och står aldrig i repot. API:t jämför det med sin egen
+        # inställning Proxy__Key och svarar 403 om det inte stämmer (se ProxyKeyMiddleware i backend).
+        # proxy_set_header skriver över rubriken, så en besökare kan inte skicka in en egen.
+        # Är variabeln tom skickar nginx ingen rubrik alls. Så är det lokalt, där API:t inte kräver någon nyckel.
+        proxy_set_header X-Proxy-Key "${PROXY_KEY}";
+
         # API:t skickar själv X-Content-Type-Options, för den som anropar det direkt. Här tas dess rubrik bort,
         # så att svaret inte får två likadana: nginx lägger på sin egen ovan.
         proxy_hide_header X-Content-Type-Options;

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
 using Serviceloggen.Api.ErrorHandling;
+using Serviceloggen.Api.Security;
 using Serviceloggen.Application.Abstractions;
 using Serviceloggen.Application.Auth;
 using Serviceloggen.Application.Handovers;
@@ -174,6 +175,10 @@ app.Use(async (context, next) =>
 // Felhanteringen ligger först, eftersom den bara kan fånga fel från det som kommer efter den i kedjan.
 // Kastas ett undantag längre ner lämnas det till ApiExceptionHandler.
 app.UseExceptionHandler();
+
+// Stoppar anrop som inte kommer genom appens webbserver (nginx), om en delad nyckel är inställd. Se ProxyKeyMiddleware.
+// Den ligger före inloggningen: ett anrop som går förbi nginx når aldrig fram till den.
+app.UseMiddleware<ProxyKeyMiddleware>();
 
 // Skickar anrop som kommer via http vidare till https, så att trafiken är krypterad.
 app.UseHttpsRedirection();

@@ -39,6 +39,11 @@ COPY --from=build /app/dist /usr/share/nginx/html
 # I drift sätts ett annat värde som miljövariabel. Adressen är ingen hemlighet.
 ENV API_URL=http://api:8080
 
+# Standardvärde för den delade nyckeln mot API:t: tom, vilket betyder att ingen nyckel skickas.
+# Variabeln måste finnas även när den är tom. Annars byts ${PROXY_KEY} i nginx-mallen inte ut, och nginx startar inte.
+# I drift sätts det riktiga värdet som miljövariabel hos Render. Det står aldrig här.
+ENV PROXY_KEY=""
+
 # Dokumenterar att nginx lyssnar på port 80.
 EXPOSE 80
 

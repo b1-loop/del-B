@@ -59,6 +59,11 @@ services:
       # "sync: false" betyder att värdet inte står här. Render frågar efter det när tjänsten skapas.
       - key: Seed__TestPassword
         sync: false
+      # Den delade nyckeln mellan frontendens nginx och API:t. API:t svarar 403 på anrop som saknar den,
+      # så att det inte går att gå förbi nginx genom att anropa API:ts adress direkt.
+      # Render skapar ett slumpat värde första gången. Det står aldrig i repot.
+      - key: Proxy__Key
+        generateValue: true
 
   # Frontend. Byggs från frontend/Dockerfile: nginx som delar ut appen och skickar /api/ vidare till API:t.
   - type: web
@@ -83,3 +88,11 @@ services:
       # får tjänsten en annan adress, och då ändras värdet här.
       - key: API_URL
         value: https://serviceloggen-api.onrender.com
+      # Samma nyckel som API:t har. "fromService" hämtar värdet från API-tjänstens miljövariabel Proxy__Key,
+      # så att de två alltid stämmer överens och ingen behöver skriva in nyckeln för hand.
+      # nginx skickar den i rubriken X-Proxy-Key (se frontend/nginx/default.conf.template).
+      - key: PROXY_KEY
+        fromService:
+          type: web
+          name: serviceloggen-api
+          envVarKey: Proxy__Key

@@ -131,6 +131,9 @@ builder.Services.AddAuthorization(options =>
 // Central felhantering. AddProblemDetails slår på formatet ProblemDetails för felsvar,
 // och AddExceptionHandler talar om vilken klass som ska ta hand om undantag.
 builder.Services.AddProblemDetails();
+
+// Taket för inloggningsförsök per avsändare. Reglerna står i LoginRateLimit.
+builder.Services.AddRateLimiter(options => LoginRateLimit.Configure(options, builder.Configuration));
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 
 // Bygger den färdiga appen. Efter den här raden går det inte att registrera fler tjänster.
@@ -179,6 +182,10 @@ app.UseExceptionHandler();
 // Stoppar anrop som inte kommer genom appens webbserver (nginx), om en delad nyckel är inställd. Se ProxyKeyMiddleware.
 // Den ligger före inloggningen: ett anrop som går förbi nginx når aldrig fram till den.
 app.UseMiddleware<ProxyKeyMiddleware>();
+
+// Slår på begränsaren. Den gäller bara endpoints som pekar ut en regel med [EnableRateLimiting], alltså inloggningen.
+// Den ligger efter nyckelkontrollen, eftersom den litar på adressen som bara vår nginx får skicka.
+app.UseRateLimiter();
 
 // Skickar anrop som kommer via http vidare till https, så att trafiken är krypterad.
 app.UseHttpsRedirection();

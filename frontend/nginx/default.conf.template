@@ -7,6 +7,16 @@
 # Bara variabler som finns som miljövariabler byts ut. nginx egna variabler, som $uri, lämnas orörda.
 
 # Ett "server"-block beskriver en webbplats.
+# Besökarens adress, som API:t behöver för att kunna sätta ett tak för inloggningsförsök per avsändare.
+# "map" är en uppslagstabell: variabeln $client_address räknas fram ur rubriken CF-Connecting-IP.
+#   - Hos Render sätter deras proxy (Cloudflare) rubriken till besökarens riktiga adress. Den går inte att
+#     förfalska: ett anrop som själv skickar rubriken stoppas innan det når oss. Det är mätt i drift (docs/sakerhet).
+#   - Saknas rubriken (tom sträng), som lokalt i Docker, används adressen som anropet kom ifrån ($remote_addr).
+# Rubriken X-Forwarded-For används medvetet inte. Där hamnar det besökaren själv skickar först i listan.
+map $http_cf_connecting_ip $client_address {
+    ""      $remote_addr;
+    default $http_cf_connecting_ip;
+}
 server {
     # Porten som nginx lyssnar på inne i containern.
     listen 80;
@@ -58,20 +68,13 @@ server {
         # proxy_set_header skriver över rubriken, så en besökare kan inte skicka in en egen.
         # Är variabeln tom skickar nginx ingen rubrik alls. Så är det lokalt, där API:t inte kräver någon nyckel.
         proxy_set_header X-Proxy-Key "${PROXY_KEY}";
+        # Besökarens adress, se "map" överst i filen. proxy_set_header skriver över rubriken,
+        # så en besökare kan inte skicka in en egen. API:t litar bara på den när nyckeln ovan stämmer.
+        proxy_set_header X-Client-Address $client_address;
 
         # API:t skickar själv X-Content-Type-Options, för den som anropar det direkt. Här tas dess rubrik bort,
         # så att svaret inte får två likadana: nginx lägger på sin egen ovan.
         proxy_hide_header X-Content-Type-Options;
-    }
-
-    # TILLFÄLLIG MÄTPUNKT, tas bort i nästa PR (säkerhetsgenomgången, #39).
-    # Svarar med det nginx ser om den som anropar: avsändarens adress och de rubriker där en proxy brukar
-    # lägga besökarens riktiga adress. Den visar bara anroparens egna uppgifter och når aldrig API:t.
-    # Vi behöver veta det här för att kunna sätta ett tak per avsändare på inloggningen,
-    # och Renders dokumentation säger inte vad deras proxy skickar.
-    location = /api/_avsandare {
-        default_type text/plain;
-        return 200 "remote_addr=$remote_addr | x-forwarded-for=$http_x_forwarded_for | cf-connecting-ip=$http_cf_connecting_ip | true-client-ip=$http_true_client_ip | x-real-ip=$http_x_real_ip";
     }
 
     # Allt annat är appen själv.

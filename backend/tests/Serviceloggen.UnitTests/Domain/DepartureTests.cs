@@ -58,6 +58,25 @@ public class DepartureTests
         Assert.Equal(expected, isOngoing);
     }
 
+    // ---- Överlapp mellan avgångar (#49) ----
+
+    // Avgången i testet går 18:45 och är framme 14,5 timmar senare. Talen är minuter efter avgångstiden.
+    // Två resor överlappar om de har någon tid gemensam. Att den ena börjar när den andra slutar räknas inte.
+    [Theory]
+    [InlineData(-120, -60, false)]  // slutar före
+    [InlineData(-120, 0, false)]    // slutar exakt när resan börjar
+    [InlineData(-120, 1, true)]     // går en minut in i resan
+    [InlineData(60, 120, true)]     // helt inuti
+    [InlineData(-60, 1000, true)]   // omsluter hela resan
+    [InlineData(869, 900, true)]    // börjar en minut före ankomst
+    [InlineData(870, 900, false)]   // börjar exakt vid ankomst
+    public void Overlaps_ReturnsExpected(int fromMinutes, int toMinutes, bool expected)
+    {
+        var departure = new Departure(1, 1, DepartsAt, ArrivesAt, Code);
+
+        Assert.Equal(expected, departure.Overlaps(DepartsAt.AddMinutes(fromMinutes), DepartsAt.AddMinutes(toMinutes)));
+    }
+
     // ---- Den publika koden till passagerarsidan (US-4.2, MB-4) ----
 
     // Koden som skickas in sparas på avgången.

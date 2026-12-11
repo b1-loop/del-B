@@ -17,7 +17,7 @@ Behörigheten höll. Inget prov kom åt data utan inloggning, med fel roll eller
 | 2 | Inga säkerhetsrubriker | Lagat |
 | 3 | Svar från API:t kunde sparas i webbläsarens cache | Lagat |
 | 4 | Kontospärren kan användas för att låsa ute en kollega | Minskat, går inte att ta bort helt |
-| 5 | Inget tak för inloggningsförsök per avsändare | Lagat. Provat lokalt, se "Efter lagning" |
+| 5 | Inget tak för inloggningsförsök per avsändare | Lagat |
 | 6 | En token gäller i 12 timmar och kan inte dras in | Kvar, medveten avvägning |
 | 7 | API:t gick att anropa direkt, förbi nginx | Lagat |
 | 8 | Felsvar på engelska med namn på interna klasser | Lagat |
@@ -156,14 +156,17 @@ Samma anrop, mot driften, före och efter lagningarna.
 | Rubriker på ett svar från API:t | Ingen `Cache-Control` | `Cache-Control: no-store` |
 | Trasig JSON | `"The JSON value could not be converted to Serviceloggen.Application.Issues.LogIssueRequest. Path: $.categoryId \| LineNumber: 0 \| BytePositionInLine: 19."` | `"Anropet gick inte att läsa"` |
 
-Taket (fynd 5) var inte driftsatt när det här skrevs. Det är provat lokalt i Docker, genom nginx, med taket sänkt till 5:
+Taket (fynd 5) provades i drift efter att det driftsatts, med felaktiga försök mot ett anställningsnummer som inte finns:
 
 | Prov | Svar |
 |---|---|
-| Sju felaktiga försök från samma besökare | 401 fem gånger, sedan 429 |
-| Samma besökare byter `X-Forwarded-For` eller skickar en egen `X-Client-Address` | 429 |
-| En annan besökare under tiden | 401, alltså en egen räknare |
-| Direkt mot API:t med en påhittad adress, utan nyckel | 403 |
+| 22 felaktiga försök i rad genom appen | 401 tjugo gånger, sedan 429 med `Retry-After: 60` |
+| Samma avsändare lägger till en påhittad `X-Forwarded-For` eller en egen `X-Client-Address` | 429 |
+| Rätt lösenord medan taket är nått | 429 |
+| En annan adress än inloggningen under tiden | Svarar som vanligt, inget tak där |
+| Rätt lösenord efter en dryg minut | 200 |
+
+Att en annan besökare har en egen räknare gick inte att prova i drift från en enda dator. Det är provat lokalt i Docker, genom nginx, och i de automatiska testerna.
 
 ## Automatiska tester
 

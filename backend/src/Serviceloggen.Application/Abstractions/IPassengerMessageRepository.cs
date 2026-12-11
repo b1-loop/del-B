@@ -18,6 +18,12 @@ public interface IPassengerMessageRepository
     // Vilka som visas avgör tjänsten, med regeln i entiteten.
     Task<IReadOnlyList<PassengerMessage>> GetByDepartureAsync(int departureId);
 
+    // Hämtar ett meddelande för att ändra det. Svarar null om det inte finns.
+    Task<PassengerMessage?> GetByIdAsync(int messageId);
+
+    // Sparar ändringar på meddelanden som har hämtats med GetByIdAsync.
+    Task SaveChangesAsync();
+
     // Sparar ett nytt meddelande. Efteråt har meddelandet fått sitt id.
     Task AddAsync(PassengerMessage message);
 }

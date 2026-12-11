@@ -20,6 +20,12 @@ public class PassengerMessageService
     // så att svaret inte avslöjar vilka avgångar som finns (samma tanke som MB-3).
     public const string NotYourDeparture = "Du har inte behörighet att skicka meddelanden för den här avgången.";
 
+    // Texterna för listan och borttagningen (US-4.3). De följer samma mönster som de två ovan:
+    // fel roll får veta det, och en avgång eller ett meddelande som inte är ens eget ger samma svar som ett som inte finns.
+    public const string OnlyShiftLeadersManage = "Bara skiftledare får se och ta bort meddelanden till passagerarna.";
+    public const string NotYourMessages = "Du har inte behörighet till meddelandena för den här avgången.";
+    public const string NotYourMessage = "Du har inte behörighet att ta bort det här meddelandet.";
+
     public const string DepartureNotOngoing = "Avgången pågår inte just nu. Meddelanden kan bara skickas under en pågående avgång.";
     public const string DurationRequired = "Välj hur länge meddelandet ska visas.";
 
@@ -72,6 +78,62 @@ public class PassengerMessageService
         await _messages.AddAsync(message);
 
         return new SentPassengerMessage(message.Id, message.VisibleUntil, departure.PublicCode);
+    }
+
+    // Hämtar avgångens aktiva meddelanden åt skiftledaren, nyast först (US-4.3, beslut 77).
+    // Det är samma meddelanden som passagerarna ser just nu, men med id och sluttid, så att ett av dem kan tas bort.
+    public async Task<IReadOnlyList<ActiveMessageItem>> GetActiveAsync(CurrentUser user, int departureId, DateTime utcNow)
+    {
+        // 1. Bara skiftledare (behörighetsmatrisen).
+        if (user.Role != UserRole.ShiftLeader)
+        {
+            throw new ForbiddenException(OnlyShiftLeadersManage);
+        }
+
+        // 2. Bara det egna fartygets avgång. En avgång som inte finns ger samma nej.
+        var departure = await _messages.GetDepartureAsync(departureId);
+        if (departure is null || departure.ShipId != user.WorkplaceId)
+        {
+            throw new ForbiddenException(NotYourMessages);
+        }
+
+        // 3. Samma regel som på passagerarsidan avgör vad som är aktivt: entitetens IsVisibleAt.
+        var all = await _messages.GetByDepartureAsync(departure.Id);
+
+        return all
+            .Where(message => message.IsVisibleAt(utcNow))
+            .OrderByDescending(message => message.CreatedAt)
+            .ThenByDescending(message => message.Id)
+            .Select(message => new ActiveMessageItem(message.Id, message.Text, message.CreatedAt, message.VisibleUntil))
+            .ToList();
+    }
+
+    // Tar bort ett meddelande från passagerarsidan (US-4.3, UC-6 flöde 4a).
+    // Vilken skiftledare som helst på fartyget får ta bort, inte bara den som skickade:
+    // nästa skift måste kunna rätta något som inte längre stämmer (behörighetsmatrisen: "eget fartyg").
+    public async Task RemoveAsync(CurrentUser user, int messageId)
+    {
+        // 1. Bara skiftledare.
+        if (user.Role != UserRole.ShiftLeader)
+        {
+            throw new ForbiddenException(OnlyShiftLeadersManage);
+        }
+
+        // 2. Finns meddelandet, och hör det till en avgång på skiftledarens eget fartyg?
+        //    Meddelandet pekar på en avgång, och avgången på ett fartyg. Ett meddelande som inte finns
+        //    ger samma nej som ett som hör till ett annat fartyg.
+        var message = await _messages.GetByIdAsync(messageId);
+        var departure = message is null ? null : await _messages.GetDepartureAsync(message.DepartureId);
+        if (message is null || departure is null || departure.ShipId != user.WorkplaceId)
+        {
+            throw new ForbiddenException(NotYourMessage);
+        }
+
+        // 3. Entiteten märker sig själv som borttagen. Är den redan borttagen händer ingenting,
+        //    så två skiftledare som trycker samtidigt får båda ett lyckat svar.
+        message.Remove();
+
+        await _messages.SaveChangesAsync();
     }
 
     // Hämtar det passagerarsidan visar för en avgång (US-4.2, UC-7). Metoden tar ingen användare:

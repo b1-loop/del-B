@@ -84,4 +84,13 @@ public class PassengerMessage
         // Ett borttaget meddelande visas aldrig. Annars visas det fram till, men inte med, tiden det gäller till.
         return !Removed && utcNow < VisibleUntil;
     }
+
+    // Tar bort meddelandet från passagerarsidan (US-4.3). Raden finns kvar i databasen:
+    // den märks bara som borttagen, och IsVisibleAt svarar sedan alltid nej.
+    // Att ta bort ett meddelande som redan är borttaget ändrar ingenting och är inget fel.
+    // Det finns ingen metod för att ångra. Stämmer informationen igen skickas ett nytt meddelande.
+    public void Remove()
+    {
+        Removed = true;
+    }
 }

@@ -108,4 +108,29 @@ public class PassengerMessageTests
 
         Assert.Equal(expected, message.IsVisibleAt(SentAt.AddMinutes(minutesAfterSending)));
     }
+
+    // US-4.3: ett borttaget meddelande visas inte, inte ens när tiden det gäller till ligger framåt.
+    [Fact]
+    public void Remove_MessageIsNoLongerVisible()
+    {
+        var message = Create("Restaurangen stänger 21:00 ikväll.");
+        Assert.True(message.IsVisibleAt(SentAt.AddMinutes(10)));
+
+        message.Remove();
+
+        Assert.True(message.Removed);
+        Assert.False(message.IsVisibleAt(SentAt.AddMinutes(10)));
+    }
+
+    // Att ta bort två gånger är samma sak som att ta bort en gång.
+    [Fact]
+    public void Remove_Twice_IsStillRemoved()
+    {
+        var message = Create("Butiken är stängd.");
+
+        message.Remove();
+        message.Remove();
+
+        Assert.True(message.Removed);
+    }
 }

@@ -232,6 +232,34 @@ Taket slog till på anrop 56 i serien. Några anrop till samma endpoint hade gjo
 - **Taket räknas per API-process**, i minnet, som inloggningstaket.
 - **Flera passagerare kan dela adress** genom fartygets nät. Då delar de också på de 60 anropen. Talet är inte mätt mot verklig användning.
 - **Koden går inte att byta.** Den som en gång har fått länken kan läsa avgångens meddelanden så länge de visas.
+
+## Tillägg: admin lägger in användare
+
+Admin kan sedan #85 skapa konton genom `POST /api/admin/users`. Det är den känsligaste endpointen i API:t, eftersom den delar ut inloggningar.
+
+| Hot | Skydd | Bevis |
+|---|---|---|
+| Någon annan än admin skapar konton | Rollen kontrolleras i tjänsten, före allt annat | Personal, skiftledare och ruttansvarig får 403 på alla tre endpoints, och 401 utan token. Inget sparas. |
+| Admin, eller någon som kommit över admins konto, skapar fler admin-konton | Bara Personal och Skiftledare går att lägga in | `"role": "Admin"` och `"RouteManager"` ger 400 |
+| Admin väljer lösenordet och kan logga in som personen | API:t slumpar lösenordet. Ett medskickat `password` struntas i. | Test: det medskickade lösenordet går inte att logga in med |
+| Lösenordet går att gissa | 16 tecken ur 31, från `RandomNumberGenerator`. Fem fel låser kontot (MB-6). | Tusen lösenord i rad är olika |
+| Lösenordet läcker ur databasen eller listan | Bara hashen sparas. Listan hämtar aldrig hashen, och läsmodellen har inget fält för den. | Test: ordet "password", lösenordet och hashen finns inte i listans svar |
+| Lösenordet blir kvar i en cache eller i webbläsaren | Svaret har `Cache-Control: no-store`. Appen håller det bara i sidans minne. | Webbläsarprov: lösenordet finns inte i `localStorage`, `sessionStorage` eller kakor, och är borta från sidan efter "Klar, dölj lösenordet" |
+| Ett befintligt konto skrivs över | Unikt index i databasen, och 409 | Numren 1001 och 9001 ger 409, och de gamla lösenorden gäller. Två anrop samtidigt: exakt ett går igenom. |
+| Den som inte är admin får veta vilka nummer som finns | Behörigheten kontrolleras före numret | Personal med ett upptaget nummer får 403, inte 409 |
+| Ett namn med HTML körs som kod i listan | React skriver ut namnet som text | Webbläsarprov: `<img src=x onerror=...>` visades som text och koden kördes inte |
+
+**Webbläsarprovet** kördes lokalt mot en tillfällig databas: en ny användare lades in, loggade in med det slumpade lösenordet och såg sin arbetsplats. När samma användare skrev adressen `/anvandare` visades bara "Bara admin får lägga in användare."
+
+**Det som inte är visat, och det som är kvar:**
+
+- **Ingen användare är inlagd i drift.** Ett konto går inte att ta bort, så ett provkonto hade legat kvar. I drift är bara listan och de nekade anropen provade.
+- **Lösenordet står på admins skärm** tills det döljs, och admin måste lämna det vidare på något sätt utanför appen.
+- **Användaren kan inte byta lösenord**, och det finns inget krav på byte vid första inloggningen. Admin har alltså sett ett lösenord som fortsätter gälla.
+- **Ett konto kan inte stängas av eller ändras.** Den som slutar har kvar sin inloggning tills någon ändrar i databasen.
+- **Det sparas inte vem som lade in ett konto eller när.**
+- **Att lösenordet aldrig hamnar i en logg har inget test.** Koden är läst: API:t loggar inte anropens eller svarens innehåll.
+- **Admins token gäller i 12 timmar** (fynd 6). Den som kommer över den kan skapa konton under den tiden, men bara för personal och skiftledare.
 ## Spår i driften
 
 Genomgången lämnade två spår i testdatan: det stängda problemet nr 19, "Sakerhetsprov XSS", som ligger i arkivet för fartyget, och adminkontot som var låst i 15 minuter.

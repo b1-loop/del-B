@@ -107,6 +107,25 @@ public class IssueRepositoryTests
             list.Select(item => item.Severity));
     }
 
+    // US-1.4, andra kriteriet, mot seed-datan: i terminalen har skylten svårighetsgraden Hög och handtorken Låg.
+    // Skylten står först, fast handtorken loggades tidigare. Utan regeln hade det äldsta stått först.
+    [Fact]
+    public async Task GetOpenByWorkplace_Terminal_PutsHighSeverityBeforeOlderIssue()
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var issues = scope.ServiceProvider.GetRequiredService<IIssueRepository>();
+        var terminalId = await GetWorkplaceIdAsync(scope, WorkplaceType.Terminal);
+
+        var list = (await issues.GetOpenByWorkplaceAsync(terminalId)).ToList();
+
+        var sign = list.Single(item => item.Location == "Incheckning fil 3");
+        var handDryer = list.Single(item => item.Location == "Vänthall plan 1");
+        Assert.Equal(IssueSeverity.High, sign.Severity);
+        Assert.Equal(IssueSeverity.Low, handDryer.Severity);
+        Assert.True(handDryer.CreatedAt < sign.CreatedAt);
+        Assert.True(list.IndexOf(sign) < list.IndexOf(handDryer));
+    }
+
     // US-1.4: raden har det som kortet i startvyn visar, med namn i stället för id-nummer.
     [Fact]
     public async Task GetOpenByWorkplace_Ship_ReturnsNamesOfCategoryAndCreator()

@@ -35,6 +35,11 @@ public interface IIssueRepository
     // De är kandidaterna till dubblettvarningen. Stängda problem är aldrig med: de hör till regeln om
     // återkommande problem, som är en annan. Om någon av kandidaterna är på samma plats som ett nytt problem
     // avgörs av domänen, hos den som anropar, på samma sätt som för GetLocationsLoggedSinceAsync.
+    // Hämtar platserna för andra problem på arbetsplatsen i kategorin som loggades mellan två tidpunkter.
+    // Problemet med exceptIssueId räknas inte med. Frågan används när ett problem har rättats och det ska
+    // räknas om ifall det är återkommande (US-1.8): problemet finns redan i databasen och får inte hitta sig självt.
+    Task<IReadOnlyList<string>> GetOtherLocationsLoggedBetweenAsync(int workplaceId, int categoryId, DateTime fromUtc, DateTime toUtc, int exceptIssueId);
+
     Task<IReadOnlyList<OpenIssueItem>> GetOpenInCategoryAsync(int workplaceId, int categoryId);
 
     // Söker bland de stängda problemen på en arbetsplats, senast stängda först (US-3.3).

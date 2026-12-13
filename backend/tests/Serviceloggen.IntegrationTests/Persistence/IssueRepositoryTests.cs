@@ -214,6 +214,53 @@ public class IssueRepositoryTests
         }
     }
 
+    // US-1.8, tredje kriteriet: frågan som omräkningen använder lämnar andra problems platser
+    // men aldrig problemets egen, och håller sig till arbetsplatsen, kategorin och tiderna.
+    [Fact]
+    public async Task GetOtherLocationsLoggedBetween_LeavesOutTheIssueItselfAndEverythingOutsideTheWindow()
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var issues = scope.ServiceProvider.GetRequiredService<IIssueRepository>();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        // Givet: en egen rutt med två arbetsplatser, som inga andra tester loggar på.
+        var route = new Route($"Testrutt Omräkning {Guid.NewGuid():N}");
+        db.Routes.Add(route);
+        await db.SaveChangesAsync();
+        var ship = new Workplace(route.Id, WorkplaceType.Ship, "M/S Testomräkning");
+        var terminal = new Workplace(route.Id, WorkplaceType.Terminal, "Terminal Testomräkning");
+        db.Workplaces.AddRange(ship, terminal);
+        await db.SaveChangesAsync();
+
+        var categoryIds = await db.Categories.OrderBy(category => category.Id).Select(category => category.Id).Take(2).ToListAsync();
+        var userId = await db.Users.Select(user => user.Id).FirstAsync();
+        var loggedAt = DateTime.UtcNow.AddHours(-1);
+        var from = loggedAt.AddDays(-Issue.RecurrenceWindowDays);
+
+        Issue Create(Workplace workplace, int categoryId, string location, DateTime at) =>
+            new(workplace.Id, departureId: null, categoryId, userId, location, "Testbeskrivning.", IssueSeverity.Medium, at);
+
+        var corrected = Create(ship, categoryIds[0], "Eget", loggedAt);
+        db.Issues.AddRange(
+            corrected,
+            Create(ship, categoryIds[0], "Inom fönstret", loggedAt.AddDays(-3)),
+            Create(ship, categoryIds[0], "För gammalt", from.AddMinutes(-1)),
+            Create(ship, categoryIds[0], "Loggat efteråt", loggedAt.AddMinutes(5)),
+            Create(ship, categoryIds[1], "Annan kategori", loggedAt.AddDays(-3)),
+            Create(terminal, categoryIds[0], "Annan arbetsplats", loggedAt.AddDays(-3)));
+        await db.SaveChangesAsync();
+
+        // När: frågan ställs för problemet "Eget".
+        var locations = await issues.GetOtherLocationsLoggedBetweenAsync(ship.Id, categoryIds[0], from, loggedAt, corrected.Id);
+
+        // Så: bara det andra problemet inom fönstret kommer med.
+        Assert.Equal(new[] { "Inom fönstret" }, locations);
+
+        // Och: utan undantaget hade problemet hittat sig självt. Det visar att villkoret behövs.
+        var withItself = await issues.GetLocationsLoggedBetweenAsync(ship.Id, categoryIds[0], from, loggedAt);
+        Assert.Contains("Eget", withItself);
+    }
+
     // US-1.4, tredje kriteriet: ett stängt problem syns inte bland de öppna.
     [Fact]
     public async Task GetOpenByWorkplace_Ship_LeavesOutClosedIssues()

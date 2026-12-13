@@ -120,10 +120,17 @@ public class Issue
     // Markerar problemet som återkommande (KF-6).
     // Om det är återkommande avgörs utanför den här klassen, eftersom det kräver en sökning
     // bland tidigare problem i databasen, och domänen känner inte till någon databas.
-    // Det finns medvetet ingen metod som tar bort markeringen: att felet har funnits förut slutar inte vara sant.
     public void MarkAsRecurring()
     {
         IsRecurring = true;
+    }
+
+    // Tar bort markeringen. Den används bara när kategorin eller platsen har rättats (US-1.8, tredje kriteriet):
+    // då gällde markeringen en plats som problemet aldrig hörde till. I övrigt tas en markering aldrig bort,
+    // eftersom det inte slutar vara sant att felet har funnits förut.
+    public void UnmarkAsRecurring()
+    {
+        IsRecurring = false;
     }
 
     // Så många dagar bakåt som räknas när vi avgör om ett problem är återkommande (KF-6).

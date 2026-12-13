@@ -317,6 +317,21 @@ public class IssueTests
         Assert.Single(issue.Events);
     }
 
+    // US-1.8, tredje kriteriet: märket kan tas bort igen, och det ändrar varken statusen, historiken eller versionen.
+    [Fact]
+    public void UnmarkAsRecurring_RecurringIssue_ClearsFlagAndChangesNothingElse()
+    {
+        var issue = CreateOpenIssue();
+        issue.MarkAsRecurring();
+
+        issue.UnmarkAsRecurring();
+
+        Assert.False(issue.IsRecurring);
+        Assert.Equal(IssueStatus.Open, issue.Status);
+        Assert.Single(issue.Events);
+        Assert.Equal(1, issue.Version);
+    }
+
     // Ett problem att rätta i testerna nedanför: Ida (7) loggar fel hyttnummer i kategori 2 med Låg.
     private static Issue CreateIssueToCorrect()
     {

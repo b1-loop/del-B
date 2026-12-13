@@ -248,6 +248,21 @@ public class IssueRepository : IIssueRepository
             .ToListAsync();
     }
 
+    // Hämtar platserna för andra problem på arbetsplatsen i kategorin som loggades mellan två tidpunkter (US-1.8).
+    // Samma fråga som ovanför, med ett villkor till: problemet som har rättats räknas inte med.
+    // Utan det villkoret hade problemet hittat sin egen rad i databasen och märkt sig självt som återkommande.
+    public async Task<IReadOnlyList<string>> GetOtherLocationsLoggedBetweenAsync(int workplaceId, int categoryId, DateTime fromUtc, DateTime toUtc, int exceptIssueId)
+    {
+        return await _db.Issues
+            .Where(issue => issue.WorkplaceId == workplaceId
+                && issue.CategoryId == categoryId
+                && issue.CreatedAt >= fromUtc
+                && issue.CreatedAt <= toUtc
+                && issue.Id != exceptIssueId)
+            .Select(issue => issue.Location)
+            .ToListAsync();
+    }
+
     // Sparar ett nytt problem (US-1.1).
     public async Task AddAsync(Issue issue)
     {

@@ -1518,6 +1518,105 @@ public class IssueServiceTests
         Assert.Equal(1, issue.Version);
     }
 
+    // ---- Rättning och återkommande (US-1.8, tredje kriteriet) ----
+
+    // En rättning som bara byter plats, från hytt 7312 till hytt 7321.
+    private static readonly CorrectIssueRequest MoveToCabin7321 =
+        new(CabinCategoryId, "Hytt 7321", "Låset går inte att låsa.", IssueSeverity.Medium, Version: 1);
+
+    // Rätt hytt har haft samma fel fem dagar tidigare. Efter rättningen är problemet återkommande.
+    [Fact]
+    public async Task CorrectIssue_MovedToPlaceLoggedBefore_BecomesRecurring()
+    {
+        var issue = AddOpenIssueOnShip();
+        _issues.AddEarlier(ShipId, CabinCategoryId, "hytt  7321", Now.AddDays(-5));
+
+        await _service.CorrectIssueAsync(Anton, OpenShipIssueId, MoveToCabin7321, Now);
+
+        Assert.True(issue.IsRecurring);
+
+        // Frågan gällde den nya kategorin, 30 dagar bakåt från när problemet loggades och fram till dess,
+        // och problemet självt var undantaget.
+        var loggedAt = Now.AddHours(-1);
+        Assert.Equal((ShipId, CabinCategoryId, loggedAt.AddDays(-Issue.RecurrenceWindowDays), loggedAt, issue.Id), Assert.Single(_issues.OtherLocationRequests));
+    }
+
+    // Problemet var märkt som återkommande på grund av fel hyttnummer. Rätt hytt har inte haft felet förut,
+    // så märket tas bort.
+    [Fact]
+    public async Task CorrectIssue_MovedAwayFromPlaceLoggedBefore_IsNoLongerRecurring()
+    {
+        var issue = AddOpenIssueOnShip();
+        issue.MarkAsRecurring();
+        _issues.AddEarlier(ShipId, CabinCategoryId, "Hytt 7312", Now.AddDays(-5));
+
+        await _service.CorrectIssueAsync(Anton, OpenShipIssueId, MoveToCabin7321, Now);
+
+        Assert.False(issue.IsRecurring);
+        Assert.Equal(1, _issues.SaveCount);
+    }
+
+    // Byts kategorin räknas det om mot den nya kategorin. Samma plats i butikskategorin har loggats förut.
+    [Fact]
+    public async Task CorrectIssue_CategoryChangedToOneLoggedBeforeAtSamePlace_BecomesRecurring()
+    {
+        var issue = AddOpenIssueOnShip();
+        _issues.AddEarlier(ShipId, ShopCategoryId, "Hytt 7312", Now.AddDays(-2));
+        var changeCategory = new CorrectIssueRequest(ShopCategoryId, "Hytt 7312", "Låset går inte att låsa.", IssueSeverity.Medium, Version: 1);
+
+        await _service.CorrectIssueAsync(Anton, OpenShipIssueId, changeCategory, Now);
+
+        Assert.True(issue.IsRecurring);
+    }
+
+    // Fönstret räknas från när problemet loggades. Det som loggades tidigare än 30 dagar före,
+    // eller efter problemet, räknas inte.
+    [Fact]
+    public async Task CorrectIssue_SamePlaceOnlyOutsideWindow_IsNotRecurring()
+    {
+        var issue = AddOpenIssueOnShip();
+        var loggedAt = Now.AddHours(-1);
+        _issues.AddEarlier(ShipId, CabinCategoryId, "Hytt 7321", loggedAt.AddDays(-Issue.RecurrenceWindowDays).AddMinutes(-1));
+        _issues.AddEarlier(ShipId, CabinCategoryId, "Hytt 7321", loggedAt.AddMinutes(10));
+        // Terminalen har samma plats inom fönstret, men det är en annan arbetsplats.
+        _issues.AddEarlier(TerminalId, CabinCategoryId, "Hytt 7321", loggedAt.AddDays(-1));
+
+        await _service.CorrectIssueAsync(Anton, OpenShipIssueId, MoveToCabin7321, Now);
+
+        Assert.False(issue.IsRecurring);
+    }
+
+    // Rättas bara svårighetsgraden eller beskrivningen ställs ingen fråga, och märket står kvar som det var.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CorrectIssue_OnlySeverityAndDescriptionChanged_KeepsRecurringAndAsksNothing(bool wasRecurring)
+    {
+        var issue = AddOpenIssueOnShip();
+        if (wasRecurring)
+        {
+            issue.MarkAsRecurring();
+        }
+
+        var sameplace = new CorrectIssueRequest(CabinCategoryId, "Hytt 7312", "Låset har lossnat helt.", IssueSeverity.High, Version: 1);
+        await _service.CorrectIssueAsync(Anton, OpenShipIssueId, sameplace, Now);
+
+        Assert.Equal(wasRecurring, issue.IsRecurring);
+        Assert.Empty(_issues.OtherLocationRequests);
+        Assert.Equal(1, _issues.SaveCount);
+    }
+
+    // Den som nekas orsakar ingen fråga om tidigare platser.
+    [Fact]
+    public async Task CorrectIssue_Forbidden_NeverAsksAboutOtherLocations()
+    {
+        AddOpenIssueOnShip();
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.CorrectIssueAsync(KollegaOnShip, OpenShipIssueId, MoveToCabin7321, Now));
+
+        Assert.Empty(_issues.OtherLocationRequests);
+    }
+
     // Låtsasversion av IShiftRepository. Den håller skiften i en lista och skriver upp varje fråga.
     private class FakeShiftRepository : IShiftRepository
     {
@@ -1682,6 +1781,24 @@ public class IssueServiceTests
         public Task<IReadOnlyList<string>> GetLocationsLoggedBetweenAsync(int workplaceId, int categoryId, DateTime fromUtc, DateTime toUtc)
         {
             BetweenRequests.Add((workplaceId, categoryId, fromUtc, toUtc));
+
+            IReadOnlyList<string> result = _earlier
+                .Where(row => row.WorkplaceId == workplaceId && row.CategoryId == categoryId && row.CreatedAt >= fromUtc && row.CreatedAt <= toUtc)
+                .Select(row => row.Location)
+                .ToList();
+
+            return Task.FromResult(result);
+        }
+
+        // Varje fråga om andra problems platser, från omräkningen efter en rättning (US-1.8).
+        public List<(int WorkplaceId, int CategoryId, DateTime FromUtc, DateTime ToUtc, int ExceptIssueId)> OtherLocationRequests { get; } = new();
+
+        // Använder samma inlagda problem som metoderna ovan. De inlagda raderna är alltid andra problem
+        // än det som rättas, så exceptIssueId skrivs bara upp. Att det riktiga repositoryt hoppar över
+        // problemets egen rad bevisas mot en riktig databas i IssueRepositoryTests.
+        public Task<IReadOnlyList<string>> GetOtherLocationsLoggedBetweenAsync(int workplaceId, int categoryId, DateTime fromUtc, DateTime toUtc, int exceptIssueId)
+        {
+            OtherLocationRequests.Add((workplaceId, categoryId, fromUtc, toUtc, exceptIssueId));
 
             IReadOnlyList<string> result = _earlier
                 .Where(row => row.WorkplaceId == workplaceId && row.CategoryId == categoryId && row.CreatedAt >= fromUtc && row.CreatedAt <= toUtc)

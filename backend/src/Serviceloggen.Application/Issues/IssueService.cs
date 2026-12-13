@@ -325,12 +325,45 @@ public class IssueService
 
         // 6. Rätta. Reglerna finns i Issue: ett stängt problem ger DomainException, och det som stod förut
         //    sparas i historiken. Vem som rättar kommer från token och tiden från servern.
+        //    Kategorin och platsen som stod förut sparas undan här, för steg 8.
+        var categoryBefore = issue.CategoryId;
+        var locationBefore = issue.Location;
         var changed = issue.Correct(user.Id, categoryId, request.Location!, request.Description!, request.Severity!.Value, utcNow);
 
-        // 7. Ändrades ingenting sparas ingenting (UC-9, flöde 4a).
-        if (changed)
+        // 7. Ändrades ingenting sparas ingenting (UC-9, flöde 4a). "return" avslutar metoden här.
+        if (!changed)
         {
-            await _issues.SaveChangesAsync();
+            return;
+        }
+
+        // 8. Rättades kategorin eller platsen räknas det om ifall problemet är återkommande (US-1.8, tredje kriteriet).
+        //    En rättad svårighetsgrad eller beskrivning ändrar inte var problemet finns, och då behövs ingen fråga.
+        if (issue.CategoryId != categoryBefore || issue.Location != locationBefore)
+        {
+            await RecalculateRecurringAsync(issue);
+        }
+
+        // 9. Först här sparas rättningen, tillsammans med markeringen om den ändrades.
+        await _issues.SaveChangesAsync();
+    }
+
+    // Räknar om ifall ett rättat problem är återkommande (KF-6), med problemets nya kategori och plats.
+    // Fönstret är detsamma som om problemet hade loggats rätt från början: 30 dagar bakåt från när det loggades.
+    // Det som loggades senare räknas inte, och problemet räknar inte med sig självt.
+    // Bara det rättade problemet räknas om. Andra problem behåller sin markering (beslut i docs/beslut.md).
+    private async Task RecalculateRecurringAsync(Issue issue)
+    {
+        var from = issue.CreatedAt.AddDays(-Issue.RecurrenceWindowDays);
+        var otherLocations = await _issues.GetOtherLocationsLoggedBetweenAsync(issue.WorkplaceId, issue.CategoryId, from, issue.CreatedAt, issue.Id);
+
+        // Om någon av platserna är samma plats avgör Issue, som vet att "hytt  7312" och "Hytt 7312" är samma.
+        if (otherLocations.Any(issue.IsAtSameLocationAs))
+        {
+            issue.MarkAsRecurring();
+        }
+        else
+        {
+            issue.UnmarkAsRecurring();
         }
     }
 

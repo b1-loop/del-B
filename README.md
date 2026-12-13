@@ -11,7 +11,10 @@ Serviceloggen är en mobilanpassad webbapp där personalen loggar service- och k
 | **GitHub Project** | https://github.com/users/b1-loop/projects/15 |
 | **Driftsatt app** | https://serviceloggen-web.onrender.com |
 | **Testkonton** | [Se nedan](#testkonton) |
+| **Demovideo** | Läggs till |
+| **Vad som är byggt** | [Se nedan](#vad-som-är-byggt) |
 | **Säkerhetsgenomgång** | [`docs/sakerhet`](docs/sakerhet/README.md) |
+| **Reflektion** | [`docs/reflektion`](docs/reflektion/README.md) |
 | **Beslut och avvikelser från Del A** | [`docs/beslut.md`](docs/beslut.md) |
 | **AI-logg** | [`docs/ai-logg.md`](docs/ai-logg.md) |
 
@@ -31,18 +34,19 @@ Logga in med anställningsnumret och lösenordet på https://serviceloggen-web.o
 
 | Anställningsnummer | Namn | Roll | Arbetsplats | Får göra |
 |---|---|---|---|---|
-| `1001` | Ida | Personal | M/S Nordvåg (fartyg) | Se, logga och kommentera problem på fartyget, och söka i dess arkiv |
-| `1002` | Anton | Skiftledare | M/S Nordvåg (fartyg) | Samma som personal, och dessutom stänga problem, lämna över skiftet och kvittera en överlämning |
+| `1001` | Ida | Personal | M/S Nordvåg (fartyg) | Se, logga och kommentera problem på fartyget, rätta sina egna problem under samma skift, och söka i fartygets arkiv |
+| `1002` | Anton | Skiftledare | M/S Nordvåg (fartyg) | Samma som personal, och dessutom rätta alla öppna problem på fartyget, stänga problem, lämna över skiftet, kvittera en överlämning och skicka meddelanden till passagerarna |
 | `1003` | Maja | Skiftledare | M/S Nordvåg (fartyg) | Samma som Anton. Två skiftledare behövs för att visa en överlämning: en lämnar över, den andra kvitterar. |
 | `2001` | Omar | Personal | Terminal Göteborg | Samma som Ida, men i terminalen |
 | `2002` | Elsa | Skiftledare | Terminal Göteborg | Samma som Anton, men i terminalen |
 | `2003` | Johan | Skiftledare | Terminal Göteborg | Samma som Elsa |
 | `3001` | Sara | Ruttansvarig | Ingen, ansvarar för rutten Göteborg–Frederikshavn | Se problemen på ruttens båda arbetsplatser, mönster och mätvärden. Får inte logga, kommentera eller stänga. |
-| `9001` | Admin | Admin | Ingen | Logga in. Rollen ser inga problem, och det finns ingen adminvy i den här versionen. |
+| `9001` | Admin | Admin | Ingen | Lägga in avgångar och användare. Läsa problemen på alla arbetsplatser, arkivet, mönster och mätvärden. Får inte logga, kommentera, rätta eller stänga. Läsningen avviker från Del A (beslut 92). |
 
 Bra att veta när du provar:
 
-- **Varje roll ser bara sitt eget.** Ida ser fartyget och inte terminalen. Allt annat nekas av API:t, inte bara av appen.
+- **Varje roll ser bara sitt eget.** Ida ser fartyget och inte terminalen. Allt annat nekas av API:t, inte bara av appen. Undantaget är admin, som får läsa på alla arbetsplatser men inte ändra något.
+- **Passagerarsidan kräver ingen inloggning.** Den nås med avgångens kod, på adressen `/resa/{kod}`, och visar bara avgångens aktiva meddelanden. Admin ser länken till varje avgångs sida på sin startsida.
 - **Fem felaktiga lösenord i rad låser kontot i 15 minuter.** Svaret ser ut som vid fel lösenord, så att det inte går att se att kontot är låst.
 - **Högst 20 inloggningsförsök per minut från samma adress.** Därefter svarar appen "För många inloggningsförsök" tills minuten har gått.
 - Lösenordet är påhittat och skyddar bara testdata. Det sätts som en miljövariabel när databasen fylls och står inte i koden.
@@ -50,11 +54,11 @@ Bra att veta när du provar:
 ## Mätvärden
 Del A:s tekniska plan har två mätvärden som ska visa om lösningen hjälper. De räknas fram ur databasen av API:t (`GET /api/routes/{id}/metrics`) och visas för den ruttansvariga längst ner på sidan Mönster.
 
-Avläst från den driftsatta appen den 11 december 2026, för rutten Göteborg–Frederikshavn:
+Avläst från den driftsatta appen den 13 december 2026, för rutten Göteborg–Frederikshavn:
 
 | Mätvärde | Resultat | Mål i Del A |
 |---|---|---|
-| **1. Andel återkommande problem per månad** | oktober 50 % (3 av 6), november 25 % (1 av 4), december 14 % (1 av 7) | Ska minska över tid |
+| **1. Andel återkommande problem per månad** | oktober 50 % (3 av 6), november 25 % (1 av 4), december 13 % (1 av 8) | Ska minska över tid |
 | **2. Andel överlämningar som kvitteras inom 30 minuter** | 75 % (6 av 8) | Minst 90 % |
 
 Utöver månaderna i tabellen finns januari med 0 % (0 av 1): ett enda problem, som inte var återkommande.
@@ -67,12 +71,62 @@ Utöver månaderna i tabellen finns januari med 0 % (0 av 1): ett enda problem, 
 - En överlämning är i tid om den kvitterades inom 30 minuter. Exakt 30 minuter räknas som i tid.
 - En överlämning som aldrig kvitteras räknas som för sen när 30 minuter har gått. Annars hade andelen kunnat bli 100 % av att ingen läser.
 - Finns det inget att räkna på visas ingen andel. "0 av 0" är inte samma sak som 0 %.
-- Bara den som är ansvarig för rutten får se värdena. Alla andra får 403.
+- Bara den som är ansvarig för rutten, och admin, får se värdena. Alla andra får 403.
 
 Vill du se dem själv: logga in som ruttansvarig och öppna Mönster från startsidan.
 
-## Teknik
-| Del | Val |
+Mönstersidan visar också antal problem per kategori och, för varje fartyg och terminal, de fem vanligaste återkommande problemen under perioden.
+
+## Vad som är byggt
+Varje story har en issue och en mergad pull request. Tavlan finns i [GitHub Project](https://github.com/users/b1-loop/projects/15).
+
+**Must-stories och missbruksberättelser som ska nekas**
+
+| Story | Vad | Pull request |
+|---|---|---|
+| US-1.1 | Logga ett problem på min arbetsplats | [#56](https://github.com/b1-loop/del-B/pull/56) |
+| US-1.2 | Se en hänvisning till säkerhetsrapporteringen | [#57](https://github.com/b1-loop/del-B/pull/57) |
+| US-1.4 | Se öppna problem på min arbetsplats | [#52](https://github.com/b1-loop/del-B/pull/52) |
+| US-1.5 | Kommentera ett problem | [#60](https://github.com/b1-loop/del-B/pull/60) |
+| US-1.6 | Stänga ett problem med en kommentar | [#61](https://github.com/b1-loop/del-B/pull/61) |
+| US-1.7 | Logga problem i terminalen | [#58](https://github.com/b1-loop/del-B/pull/58) |
+| US-2.1 | Lämna över mitt skift | [#63](https://github.com/b1-loop/del-B/pull/63) |
+| US-2.2 | Kvittera en överlämning | [#64](https://github.com/b1-loop/del-B/pull/64) |
+| US-5.1 | Logga in med min egen inloggning | [#48](https://github.com/b1-loop/del-B/pull/48), [#51](https://github.com/b1-loop/del-B/pull/51), [#52](https://github.com/b1-loop/del-B/pull/52) |
+| US-5.2 | Bara se min egen arbetsplats | [#53](https://github.com/b1-loop/del-B/pull/53) |
+| MB-1 | Personal försöker stänga ett problem | [#61](https://github.com/b1-loop/del-B/pull/61) |
+| MB-2 | Någon försöker radera ett problem | [#62](https://github.com/b1-loop/del-B/pull/62) |
+| MB-3 | Läsa eller ändra problem på en annan arbetsplats | [#60](https://github.com/b1-loop/del-B/pull/60) |
+| MB-6 | Gissa lösenord: fem fel låser kontot i 15 minuter | [#50](https://github.com/b1-loop/del-B/pull/50) |
+
+**Byggt utöver Must**
+
+| Story | Vad | Pull request |
+|---|---|---|
+| US-1.3 | Varning om problemet redan är loggat | [#68](https://github.com/b1-loop/del-B/pull/68) |
+| US-2.3 | Påminnelse om en okvitterad överlämning | [#81](https://github.com/b1-loop/del-B/pull/81) |
+| US-3.1 | Se att ett problem är återkommande | [#59](https://github.com/b1-loop/del-B/pull/59), [#70](https://github.com/b1-loop/del-B/pull/70) |
+| US-3.2 | De fem vanligaste återkommande problemen per fartyg | [#71](https://github.com/b1-loop/del-B/pull/71), [#97](https://github.com/b1-loop/del-B/pull/97) |
+| US-3.3 | Söka bland stängda problem | [#69](https://github.com/b1-loop/del-B/pull/69) |
+| US-4.1 | Skicka ett meddelande till passagerarna | [#82](https://github.com/b1-loop/del-B/pull/82) |
+| US-4.2 | Läsa meddelanden för min avgång, utan inloggning | [#83](https://github.com/b1-loop/del-B/pull/83) |
+| US-4.3 | Ta bort ett meddelande | [#84](https://github.com/b1-loop/del-B/pull/84) |
+| MB-4, MB-5 | Passagerarsidan lämnar inte ut interna problem, och bara skiftledaren skickar meddelanden | [#83](https://github.com/b1-loop/del-B/pull/83), [#82](https://github.com/b1-loop/del-B/pull/82) |
+| Admin | Lägga in avgångar och användare | [#86](https://github.com/b1-loop/del-B/pull/86), [#88](https://github.com/b1-loop/del-B/pull/88) |
+| Admin | Läsa alla problem. Finns inte i Del A (beslut 92). | [#98](https://github.com/b1-loop/del-B/pull/98) |
+
+**Tillägg efter lärarens återkoppling på Del A** (beslut 83)
+
+| Story | Vad | Pull request |
+|---|---|---|
+| Rutten | Ruttens namn bytt till Göteborg–Frederikshavn | [#94](https://github.com/b1-loop/del-B/pull/94) |
+| Svårighetsgrad | Låg, Medel eller Hög på varje problem. Hög visas överst. | [#95](https://github.com/b1-loop/del-B/pull/95) |
+| US-1.8, MB-7 | Rätta mitt eget problem samma skift, med spår i historiken | [#96](https://github.com/b1-loop/del-B/pull/96) |
+| US-3.2 | Mönstervyn visar en egen lista per fartyg och terminal | [#97](https://github.com/b1-loop/del-B/pull/97) |
+
+Projektstruktur, Docker, CI, driftsättning, mätvärden och säkerhetsgenomgång har egna issues och pull requests på tavlan.
+
+## Teknik| Del | Val |
 |---|---|
 | Backend | .NET 10 Web API, Clean Architecture |
 | Databas | PostgreSQL med Entity Framework Core |
@@ -148,6 +202,16 @@ npm run lint
 ```
 
 Samma tester körs av GitHub Actions på varje pull request, se [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+
+Körda på `main` den 13 december 2026, alla gröna:
+
+| Tester | Antal |
+|---|---|
+| Enhetstester (backend) | 568 |
+| Integrationstester (backend, med `WebApplicationFactory` och en riktig PostgreSQL) | 515 |
+| Tester i frontend | 94 |
+
+Testerna bevisar acceptanskriterierna och missbruksberättelserna, alltså även det som ska nekas.
 
 ## AI
 AI har använts i arbetet. Vad AI gjorde och vad jag själv tog ställning till står i [AI-loggen](docs/ai-logg.md). Instruktionerna som styr AI:n finns i [CLAUDE.md](CLAUDE.md).

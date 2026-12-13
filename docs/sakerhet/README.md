@@ -277,9 +277,26 @@ Admin får sedan #87 läsa problemen på alla arbetsplatser, med historik och ar
 
 **Webbläsarprovet** kördes lokalt mot en tillfällig databas. Admin öppnade båda arbetsplatserna, ett problem, arkivet och mönstervyn. Antalet problem och händelser i databasen var detsamma före och efter.
 
+**Läsprov mot den driftsatta appen**, med curl den 13 december 2026, efter att #87 var driftsatt. En inloggning som admin (9001) och en som personal (1001), sedan bara `GET`. Inget skrevs.
+
+| Anrop | Som admin | Som personal |
+|---|---|---|
+| `GET /api/me/workplaces` | 200, båda arbetsplatserna med antal öppna problem | 403 |
+| `GET /api/workplaces/{fartyg}` och `/issues` | 200, 3 öppna problem | – |
+| `GET /api/workplaces/{terminal}/issues` | 200, 2 öppna problem | 403 |
+| `GET /api/issues/{id}` | 200, historiken finns och `canCorrect` är `false` | – |
+| `GET /api/issues/search` för fartyget | 200, 11 träffar | – |
+| `GET /api/routes/{id}/patterns` | 200, en lista per arbetsplats | 403 |
+| `GET /api/routes/{id}/metrics` | 200 | 403 |
+| En arbetsplats och en rutt som inte finns (fyra adresser) | 403 på alla | – |
+| `GET /api/me/workplace`, `/api/me/shift`, `/api/handovers/pending`, `/api/handovers/sent` | 403 på alla | – |
+| `GET /api/me/workplaces` utan token | 401 | |
+
+Ett streck betyder att anropet inte gjordes för den rollen i det här provet.
+
 **Det som inte är visat, och det som är kvar:**
 
-- **Inget av det här är provat med curl mot den driftsatta appen.** Bevisen ovan är automatiska tester och ett lokalt webbläsarprov. Tabellen "Före och efter" längre upp gäller läget före #87.
+- **Att admin nekas att skriva är inte provat med curl mot den driftsatta appen.** Läsningen är provad där, se tabellen nedan. Skrivförsöken är bara provade med automatiska tester, eftersom ett försök som mot förmodan gick igenom hade lämnat provdata i driften. Tabellen "Före och efter" längre upp gäller läget före #87.
 - **Raden om `PUT` under "Det som höll" stämmer inte längre.** Den säger att `PUT` på ett problem ger 405. Sedan #91 finns `PUT /api/issues/{id}` för att rätta ett öppet problem. Den är provad med automatiska tester, men inte med curl mot driften.
 - **Det sparas inte vad admin har läst.** Det finns ingen logg över läsningar, för någon roll.
 - **Admins token gäller i 12 timmar** (fynd 6). Den som kommer över den kan läsa allt under den tiden.

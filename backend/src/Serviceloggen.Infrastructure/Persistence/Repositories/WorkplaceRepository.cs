@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Serviceloggen.Application.Abstractions;
 using Serviceloggen.Application.Workplaces;
+using Serviceloggen.Domain.Entities;
 using Serviceloggen.Domain.Enums;
 
 namespace Serviceloggen.Infrastructure.Persistence.Repositories;
@@ -64,15 +65,38 @@ public class WorkplaceRepository : IWorkplaceRepository
         return await matches.AnyAsync();
     }
 
+    // Svarar på om arbetsplatsen finns (#87). AnyAsync frågar bara "finns det någon rad?" och hämtar ingen data.
+    public async Task<bool> ExistsAsync(int workplaceId)
+    {
+        return await _db.Workplaces.AnyAsync(workplace => workplace.Id == workplaceId);
+    }
+
     // Hämtar arbetsplatserna på de rutter som användaren ansvarar för (US-5.2).
-    // Samma koppling som i metoden ovanför, men här lämnas arbetsplatserna tillbaka i stället för ett ja eller nej.
+    // Samma koppling som i IsOnRouteManagedByAsync, men här lämnas arbetsplatserna tillbaka i stället för ett ja eller nej.
     public async Task<IReadOnlyList<WorkplaceSummary>> GetManagedByAsync(int userId)
     {
+        // Urvalet: arbetsplatser vars rutt har en rad i RouteManagers för just den här användaren.
+        var managed = _db.Workplaces.Where(workplace =>
+            _db.RouteManagers.Any(routeManager => routeManager.RouteId == workplace.RouteId && routeManager.UserId == userId));
+
+        return await ToSummariesAsync(managed);
+    }
+
+    // Hämtar alla arbetsplatser som finns (#87). Urvalet är hela tabellen. Vem som får fråga avgör användningsfallet.
+    public async Task<IReadOnlyList<WorkplaceSummary>> GetAllAsync()
+    {
+        return await ToSummariesAsync(_db.Workplaces);
+    }
+
+    // Gör om ett urval av arbetsplatser till rader i listan, med ruttens namn och antalet öppna problem.
+    // De två metoderna ovanför skiljer sig bara i urvalet. Resten står här, på ett ställe,
+    // så att ruttansvarigs och admins listor alltid har samma form och samma ordning.
+    // IQueryable är en fråga som inte har körts än. Den går att bygga vidare på, och körs först vid ToListAsync.
+    private async Task<IReadOnlyList<WorkplaceSummary>> ToSummariesAsync(IQueryable<Workplace> workplaces)
+    {
         var query =
-            from workplace in _db.Workplaces
+            from workplace in workplaces
             join route in _db.Routes on workplace.RouteId equals route.Id
-            join routeManager in _db.RouteManagers on route.Id equals routeManager.RouteId
-            where routeManager.UserId == userId
             // Typen sparas som text i databasen, och "Ship" kommer före "Terminal" i bokstavsordning.
             orderby route.Name, workplace.Type, workplace.Name
             select new WorkplaceSummary(

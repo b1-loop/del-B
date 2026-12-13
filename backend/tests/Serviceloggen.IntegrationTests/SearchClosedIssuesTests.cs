@@ -275,13 +275,13 @@ public class SearchClosedIssuesTests : IAsyncLifetime
     }
 
     // US-5.2 och MB-3: den som inte får se arbetsplatsen får 403 och inga träffar. Det gäller personal på grannfartyget
-    // (samma rutt), seed-datans personal, skiftledare och ruttansvarig (andra rutter) och admin.
+    // (samma rutt) och seed-datans personal, skiftledare och ruttansvarig (andra rutter).
+    // Admin stod också här fram till #87 (beslut 92). Admins sökning bevisas i AdminReadAccessTests.
     [Theory]
     [InlineData(NeighbourStaffNumber)]
     [InlineData("1001")]
     [InlineData("1002")]
     [InlineData("3001")]
-    [InlineData("9001")]
     public async Task Search_UserWhoMayNotSeeTheWorkplace_Returns403WithoutAnyHits(string employeeNumber)
     {
         var client = await _factory.CreateClientForAsync(employeeNumber);

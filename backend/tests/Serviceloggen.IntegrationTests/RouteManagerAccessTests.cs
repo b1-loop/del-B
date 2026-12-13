@@ -190,11 +190,11 @@ public class RouteManagerAccessTests : IAsyncLifetime
         Assert.Equal(1, ship.GetProperty("openIssueCount").GetInt32());
     }
 
-    // Behörighetsmatrisen: endpointen är för ruttansvarig. Personal, skiftledare och admin får 403, utan token 401.
+    // Behörighetsmatrisen: personal och skiftledare har en egen arbetsplats och ingen lista. De får 403, utan token 401.
+    // Admin stod också här fram till #87 (beslut 92). Admins lista bevisas i AdminReadAccessTests.
     [Theory]
     [InlineData("1001")]
     [InlineData("1002")]
-    [InlineData("9001")]
     public async Task GetManagedWorkplaces_OtherRole_Returns403(string employeeNumber)
     {
         var client = await _factory.CreateClientForAsync(employeeNumber);
@@ -249,10 +249,11 @@ public class RouteManagerAccessTests : IAsyncLifetime
 
     // US-5.2 och MB-3: översikten nekas på samma sätt som problemen, och namnet på arbetsplatsen läcker inte.
     // Raderna är: vem som frågar, vems arbetsplats det gäller, och ett namn som inte får finnas i svaret.
+    // Raden för admin togs bort i #87 (beslut 92): admin får nu läsa alla arbetsplatser.
     [Theory]
     [InlineData("1001", "2001", "Terminal Göteborg")] // Ida på fartyget frågar efter terminalen.
     [InlineData("2001", "1001", "Nordvåg")] // Omar i terminalen frågar efter fartyget.
-    [InlineData("9001", "1001", "Nordvåg")] // Admin ser ingen arbetsplats.
+
     [InlineData(OtherManagerNumber, "1001", "Nordvåg")] // Ruttansvarig för en annan rutt.
     [InlineData("3001", OtherStaffNumber, "Testvik")] // Sara frågar efter fartyget på den andra rutten.
     public async Task GetWorkplace_NotAllowed_Returns403WithoutTheName(string asker, string ownerOfWorkplace, string forbiddenName)

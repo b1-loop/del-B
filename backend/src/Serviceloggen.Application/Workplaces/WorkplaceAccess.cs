@@ -35,7 +35,7 @@ public class WorkplaceAccess
 
     // Kastar ForbiddenException om användaren inte får logga eller ändra problem på arbetsplatsen (MB-3, US-5.2).
     // Regeln är snävare än den för att se: bara personal och skiftledare, och bara på sin egen arbetsplats.
-    // Ruttansvarig får läsa på sina rutter men inte ändra något, och admin får ingetdera.
+    // Ruttansvarig får läsa på sina rutter och admin på alla arbetsplatser (#87), men ingen av dem får ändra något.
     // Metoden frågar aldrig databasen. Både rollen och arbetsplatsen står i token.
     public void EnsureCanChange(CurrentUser user, int workplaceId)
     {
@@ -64,7 +64,7 @@ public class WorkplaceAccess
     // Avgör om användaren får se arbetsplatsen.
     // "switch" väljer en rad efter rollen. Understrecket sist fångar allt som inte nämns ovanför,
     // så en roll som läggs till senare nekas tills någon uttryckligen har släppt in den.
-    // Metoden är "async" eftersom ruttansvarigs gren frågar databasen.
+    // Metoden är "async" eftersom grenarna för ruttansvarig och admin frågar databasen.
     public async Task<bool> CanViewAsync(CurrentUser user, int workplaceId)
     {
         return user.Role switch
@@ -79,7 +79,13 @@ public class WorkplaceAccess
             // Det krävs alltså både rollen och en koppling i databasen.
             UserRole.RouteManager => await _workplaces.IsOnRouteManagedByAsync(workplaceId, user.Id),
 
-            // Admin lägger in användare och avgångar men ser inga problem.
+            // Admin får läsa på alla arbetsplatser (#87, beslut 92). Det avviker från Del A:s behörighetsmatris.
+            // Admin har ingen egen arbetsplats och ingen rutt, så det enda som kontrolleras är att arbetsplatsen finns.
+            // En arbetsplats som inte finns ger samma nej som för alla andra.
+            // Raden gäller bara läsning. CanChange och CanClose ovanför räknar upp sina roller, och admin står inte där.
+            UserRole.Admin => await _workplaces.ExistsAsync(workplaceId),
+
+            // En roll som inte nämns ovanför nekas.
             _ => false
         };
     }

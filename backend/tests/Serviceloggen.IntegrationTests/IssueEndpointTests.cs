@@ -139,16 +139,17 @@ public class IssueEndpointTests
         Assert.Equal(location, issue.GetProperty("location").GetString());
     }
 
-    // Behörighetsmatrisen: admin (9001) läser inga problem.
+    // #87 (beslut 92): admin (9001) får läsa ett problem. Fram till dess sa det här testet 403, enligt Del A:s matris.
+    // Hela storyn bevisas i AdminReadAccessTests.
     [Fact]
-    public async Task GetIssue_Admin_Returns403()
+    public async Task GetIssue_Admin_Returns200()
     {
         var admin = await _factory.CreateClientForAsync("9001");
         var issueId = await FindOpenIssueIdAsync("1001", "Hytt 7312");
 
         var response = await admin.GetAsync($"/api/issues/{issueId}");
 
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     // Utan token går det inte att läsa något problem (401).

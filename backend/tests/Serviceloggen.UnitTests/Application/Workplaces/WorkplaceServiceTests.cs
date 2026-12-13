@@ -119,13 +119,26 @@ public class WorkplaceServiceTests
         Assert.Single(_workplaces.Requests);
     }
 
-    // Behörighetsmatrisen: admin ser ingen arbetsplats.
+    // #87, första kriteriet: admin får översikten för vilken arbetsplats som helst, här terminalen.
+    // (Fram till beslut 92 sa det här testet att admin nekades, enligt Del A:s behörighetsmatris.)
     [Fact]
-    public async Task GetWorkplace_Admin_Throws()
+    public async Task GetWorkplace_Admin_ReturnsOverviewForAnyWorkplace()
+    {
+        _workplaces.Add(new WorkplaceOverview(2, "Terminal Göteborg", WorkplaceType.Terminal, "Göteborg–Frederikshavn", OngoingDeparture: null));
+        var admin = new CurrentUser(Id: 9, UserRole.Admin, WorkplaceId: null);
+
+        var overview = await _service.GetWorkplaceAsync(admin, 2, Now);
+
+        Assert.Equal("Terminal Göteborg", overview.Name);
+    }
+
+    // #87: en arbetsplats som inte finns ger admin 403 som för alla andra, inte ett oväntat fel. Översikten hämtas aldrig.
+    [Fact]
+    public async Task GetWorkplace_AdminAndWorkplaceThatDoesNotExist_ThrowsAndNeverFetchesOverview()
     {
         var admin = new CurrentUser(Id: 9, UserRole.Admin, WorkplaceId: null);
 
-        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetWorkplaceAsync(admin, ShipId, Now));
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetWorkplaceAsync(admin, 404, Now));
 
         Assert.Empty(_workplaces.Requests);
     }
@@ -155,20 +168,48 @@ public class WorkplaceServiceTests
         Assert.Empty(await _service.GetManagedWorkplacesAsync(newManager));
     }
 
-    // Behörighetsmatrisen: bara ruttansvarig har rutter. Övriga roller nekas, och databasen tillfrågas aldrig.
+    // #87, första kriteriet: admin får alla arbetsplatser som finns, oavsett vem som ansvarar för rutten.
+    // Admin står inte som ansvarig för någon rutt, och den frågan ställs aldrig.
+    [Fact]
+    public async Task GetManagedWorkplaces_Admin_ReturnsEveryWorkplace()
+    {
+        _workplaces.AddManaged(30, new WorkplaceSummary(ShipId, "M/S Nordvåg", WorkplaceType.Ship, RouteId: 1, "Göteborg–Frederikshavn", OpenIssueCount: 3));
+        _workplaces.AddManaged(31, new WorkplaceSummary(9, "M/S Testvik", WorkplaceType.Ship, RouteId: 2, "Testrutt Norra", OpenIssueCount: 1));
+        var admin = new CurrentUser(Id: 9, UserRole.Admin, WorkplaceId: null);
+
+        var list = await _service.GetManagedWorkplacesAsync(admin);
+
+        Assert.Equal(new[] { "M/S Nordvåg", "M/S Testvik" }, list.Select(workplace => workplace.Name));
+        Assert.Equal(1, _workplaces.AllRequests);
+        Assert.Empty(_workplaces.ManagedRequests);
+    }
+
+    // Behörighetsmatrisen: personal och skiftledare har en arbetsplats och ingen lista. De nekas, och databasen tillfrågas aldrig.
+    // (Fram till beslut 92 stod admin också här.)
     [Theory]
     [InlineData(UserRole.Staff)]
     [InlineData(UserRole.ShiftLeader)]
-    [InlineData(UserRole.Admin)]
-    public async Task GetManagedWorkplaces_OtherRole_Throws(UserRole role)
+    public async Task GetManagedWorkplaces_RoleWithOwnWorkplace_Throws(UserRole role)
     {
         // Användaren har samma id som en ruttansvarig med rutter i faken, för att visa att det är rollen som avgör.
         _workplaces.AddManaged(7, new WorkplaceSummary(ShipId, "M/S Nordvåg", WorkplaceType.Ship, RouteId: 1, "Göteborg–Frederikshavn", OpenIssueCount: 3));
-        var user = new CurrentUser(Id: 7, role, WorkplaceId: role == UserRole.Admin ? null : ShipId);
+        var user = new CurrentUser(Id: 7, role, WorkplaceId: ShipId);
 
         await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetManagedWorkplacesAsync(user));
 
         Assert.Empty(_workplaces.ManagedRequests);
+        Assert.Equal(0, _workplaces.AllRequests);
+    }
+
+    // En ruttansvarig får aldrig hela listan, bara sina egna rutter.
+    [Fact]
+    public async Task GetManagedWorkplaces_RouteManager_NeverAsksForEveryWorkplace()
+    {
+        var sara = new CurrentUser(Id: 30, UserRole.RouteManager, WorkplaceId: null);
+
+        await _service.GetManagedWorkplacesAsync(sara);
+
+        Assert.Equal(0, _workplaces.AllRequests);
     }
 
     // Låtsasversion av IWorkplaceRepository. Den håller översikterna i minnet
@@ -190,6 +231,12 @@ public class WorkplaceServiceTests
 
             // GetValueOrDefault lämnar null om arbetsplatsen inte finns i samlingen.
             return Task.FromResult(_overviews.GetValueOrDefault(workplaceId));
+        }
+
+        // En arbetsplats finns om testet har lagt in en översikt för den.
+        public Task<bool> ExistsAsync(int workplaceId)
+        {
+            return Task.FromResult(_overviews.ContainsKey(workplaceId));
         }
 
         // Paren (arbetsplats, användare) där användaren ansvarar för arbetsplatsens rutt.
@@ -223,6 +270,18 @@ public class WorkplaceServiceTests
                 ? items
                 : new List<WorkplaceSummary>();
 
+            return Task.FromResult(result);
+        }
+
+        // Hur många gånger någon har frågat efter alla arbetsplatser.
+        public int AllRequests { get; private set; }
+
+        // Alla arbetsplatser som testet har lagt in, oavsett vem som ansvarar för dem.
+        public Task<IReadOnlyList<WorkplaceSummary>> GetAllAsync()
+        {
+            AllRequests++;
+
+            IReadOnlyList<WorkplaceSummary> result = _managed.Values.SelectMany(items => items).ToList();
             return Task.FromResult(result);
         }
     }

@@ -2,12 +2,11 @@ using Serviceloggen.Application.Abstractions;
 using Serviceloggen.Application.Auth;
 using Serviceloggen.Application.Exceptions;
 using Serviceloggen.Domain.Entities;
-using Serviceloggen.Domain.Enums;
 
 namespace Serviceloggen.Application.Patterns;
 
 // Användningsfallet för mönstervyn (US-3.2): antal problem per kategori, och för varje arbetsplats på rutten de fem vanligaste återkommande problemen (S4).
-// Det har en egen behörighetsregel. Mönster gäller en hel rutt, och bara ruttens ansvariga får se dem (behörighetsmatrisen).
+// Det har en egen behörighetsregel, i RouteAccess. Mönster gäller en hel rutt: ruttens ansvariga får se dem (behörighetsmatrisen), och admin (#87).
 public class PatternService
 {
     // Samma text oavsett varför det blev nej, så att svaret inte avslöjar vilka rutter och arbetsplatser som finns (MB-3).
@@ -29,19 +28,14 @@ public class PatternService
     // Räknar fram mönstren för en rutt.
     // "workplaceId" begränsar till en arbetsplats på rutten (US-3.2, andra kriteriet). Null betyder hela rutten.
     // "fromUtc" är periodens början. Null betyder ingen gräns bakåt.
-    // Kastar ForbiddenException om användaren inte är ruttansvarig för just den här rutten,
+    // Kastar ForbiddenException om användaren varken är ruttansvarig för just den här rutten eller admin,
     // om rutten inte finns, eller om arbetsplatsen inte ligger på rutten.
     public async Task<RoutePatterns> GetRoutePatternsAsync(CurrentUser user, int routeId, int? workplaceId, DateTime? fromUtc)
     {
-        // 1. Rollen står i token, så den kontrolleras först och utan att databasen tillfrågas.
-        if (user.Role != UserRole.RouteManager)
-        {
-            throw new ForbiddenException(NotAllowed);
-        }
-
-        // 2. Rollen räcker inte. Användaren måste också stå som ansvarig för just den här rutten.
+        // 1 och 2. Får användaren läsa rutten? RouteAccess avgör det: ruttansvarig för sina egna rutter och admin för alla.
+        //    Personal och skiftledare nekas på rollen, utan att databasen tillfrågas.
         //    Null betyder "finns inte" eller "inte din", och de två ger samma svar.
-        var route = await _patterns.GetRouteManagedByAsync(routeId, user.Id);
+        var route = await RouteAccess.GetReadableRouteAsync(_patterns, user, routeId);
 
         if (route is null)
         {

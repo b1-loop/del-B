@@ -42,7 +42,8 @@ type ProblemDetails = {
 
 // Valen för ett anrop. Utan method blir det GET.
 type ApiOptions = {
-  method?: 'GET' | 'POST' | 'DELETE'
+  // PUT används för att rätta ett problem (US-1.8). DELETE används bara för passagerarmeddelanden, aldrig för problem.
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
   // Det som ska skickas. Görs om till JSON.
   body?: unknown
   // Sant för anrop till den publika delen av API:t. Då skickas ingen token med, även om någon är inloggad:

@@ -10,6 +10,7 @@ import { getWorkplace } from '../api/workplaces.ts'
 import type { OpenIssue, WorkplaceOverview } from '../api/workplaces.ts'
 import { useAuth } from '../auth/AuthContext.ts'
 import { ErrorMessage } from '../components/ErrorMessage.tsx'
+import { FieldError } from '../components/FieldError.tsx'
 import { Loading } from '../components/Loading.tsx'
 import { formatWhen } from '../utils/time.ts'
 import { describeWorkplace } from '../utils/workplace.ts'
@@ -301,19 +302,5 @@ function LogIssueForm({ workplaceId }: { workplaceId: number }) {
         </form>
       )}
     </main>
-  )
-}
-
-// Felen för ett fält, direkt under fältet. Ritar ingenting om fältet inte har några fel.
-// role="alert" gör att en skärmläsare läser upp felet när det dyker upp.
-function FieldError({ messages }: { messages: string[] | undefined }) {
-  if (!messages || messages.length === 0) {
-    return null
-  }
-
-  return (
-    <span className="field-error" role="alert">
-      {messages.join(' ')}
-    </span>
   )
 }

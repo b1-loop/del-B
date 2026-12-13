@@ -18,7 +18,7 @@ export const severityLabels: Record<IssueSeverity, string> = {
 }
 
 // Vad som hände i en rad i historiken. Stavningen måste vara exakt som i backendens IssueEventType.
-export type IssueEventType = 'Created' | 'Comment' | 'Closed'
+export type IssueEventType = 'Created' | 'Comment' | 'Closed' | 'Corrected'
 
 // En rad i historiken: vem som gjorde vad och när.
 export type IssueHistoryItem = {
@@ -30,6 +30,12 @@ export type IssueHistoryItem = {
   userName: string
   // När det hände, som text i UTC.
   at: string
+  // Det som stod förut, för en rättning (US-1.8, MB-7). Bara de fält som ändrades har ett värde.
+  // För alla andra händelser är de fyra fälten null.
+  previousCategoryName: string | null
+  previousLocation: string | null
+  previousSeverity: IssueSeverity | null
+  previousDescription: string | null
 }
 
 // Svaret från GET /api/issues/{id}: ett problem med sin historik, äldsta händelsen först.
@@ -39,11 +45,16 @@ export type IssueDetails = {
   workplaceId: number
   workplaceName: string
   location: string
+  // Kategorins id. Formuläret "Rätta problem" behöver det för att ha rätt kategori vald från början.
+  categoryId: number
   categoryName: string
   description: string
   status: IssueStatus
   severity: IssueSeverity
   isRecurring: boolean
+  // Sant om den inloggade får rätta problemet just nu (US-1.8). Styr om knappen "Rätta" visas.
+  // Det är API:t som har räknat ut svaret, och API:t kontrollerar igen när rättningen skickas (MB-7).
+  canCorrect: boolean
   // Hur många gånger samma kategori och plats har loggats under de 30 dagarna fram till att problemet loggades,
   // problemet självt inräknat (US-3.1). Alltid 1 för ett problem som inte är återkommande.
   timesLogged: number
@@ -163,6 +174,24 @@ export function addComment(issueId: number, comment: string): Promise<void> {
 // arbetsplats (MB-1), och 409 om någon annan har ändrat problemet sedan det hämtades.
 export function closeIssue(issueId: number, status: ClosingStatus, comment: string, version: number): Promise<void> {
   return api<void>(`/issues/${issueId}/close`, { method: 'POST', body: { status, comment, version } })
+}
+
+// Det formuläret "Rätta problem" skickar in. Speglar backendens CorrectIssueRequest.
+// Alla fyra fälten skickas alltid, också de som inte ändrades. API:t räknar ut vad som är nytt.
+export type IssueCorrection = {
+  categoryId: number | null
+  location: string
+  description: string
+  severity: IssueSeverity | null
+  // Versionen av problemet som användaren tittade på.
+  version: number
+}
+
+// Rättar kategori, plats, svårighetsgrad och beskrivning på ett öppet problem (US-1.8).
+// Ger 400 (ett ApiError med fieldErrors) om ett fält har tömts, 403 om användaren inte får rätta problemet (MB-7),
+// och 409 om någon annan har ändrat problemet sedan det hämtades. Svaret har inget innehåll (204).
+export function correctIssue(issueId: number, correction: IssueCorrection): Promise<void> {
+  return api<void>(`/issues/${issueId}`, { method: 'PUT', body: correction })
 }
 
 // Hämtar ett problem med sin historik.

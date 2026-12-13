@@ -5,6 +5,7 @@ import { GuestOnly } from './auth/GuestOnly.tsx'
 import { RequireAuth } from './auth/RequireAuth.tsx'
 import { AdminUsersPage } from './pages/AdminUsersPage.tsx'
 import { ArchivePage } from './pages/ArchivePage.tsx'
+import { CorrectIssuePage } from './pages/CorrectIssuePage.tsx'
 import { HandoverPage } from './pages/HandoverPage.tsx'
 import { HomePage } from './pages/HomePage.tsx'
 import { IssuePage } from './pages/IssuePage.tsx'
@@ -77,6 +78,8 @@ function App() {
           <Route path="/arbetsplatser/:id/arkiv" element={<ArchivePage />} />
           {/* Ett enskilt problem med historik. Korten i listan över öppna problem länkar hit. */}
           <Route path="/problem/:id" element={<IssuePage />} />
+          {/* Formuläret för att rätta ett problem (US-1.8). API:t avgör vem som får rätta. */}
+          <Route path="/problem/:id/ratta" element={<CorrectIssuePage />} />
           {/* Formuläret för att logga ett nytt problem på den egna arbetsplatsen. */}
           <Route path="/logga" element={<LogIssuePage />} />
           {/* Skiftledarens överlämning till nästa skift. API:t nekar alla andra roller. */}

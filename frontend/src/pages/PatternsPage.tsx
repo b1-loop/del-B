@@ -165,7 +165,7 @@ function Patterns({ routeId }: { routeId: number }) {
       {/* Förklaringen av vad som räknas, så att talen går att lita på. */}
       <p className="empty">
         Räknar problem som loggades under perioden, öppna som stängda. En plats är återkommande när samma kategori och
-        plats har loggats minst två gånger.
+        plats har loggats minst två gånger på samma arbetsplats. Varje arbetsplats visar sina fem vanligaste.
       </p>
 
       {/* Mätvärdena visas först när mönstren har gått att hämta. Ruttens namn är tecknet på det.
@@ -175,7 +175,7 @@ function Patterns({ routeId }: { routeId: number }) {
   )
 }
 
-// Innehållet när det finns problem: staplarna per kategori och listan med de mest återkommande platserna.
+// Innehållet när det finns problem: staplarna per kategori, och för varje arbetsplats de vanligaste återkommande problemen.
 function PatternsContent({ patterns }: { patterns: RoutePatterns }) {
   // Den största kategorin står först, eftersom API:t har sorterat listan. Dess antal är hela stapelns bredd.
   const max = patterns.perCategory[0]?.count ?? 0
@@ -198,28 +198,40 @@ function PatternsContent({ patterns }: { patterns: RoutePatterns }) {
         ))}
       </ul>
 
-      <div className="sec">Mest återkommande</div>
+      <div className="sec">Mest återkommande per arbetsplats</div>
 
-      {patterns.mostRecurring.length === 0 ? (
-        <p className="empty">Ingen plats har loggats mer än en gång under perioden.</p>
-      ) : (
-        // En ordnad lista (<ol>), eftersom ordningen betyder något: flest först.
-        <ol className="issue-list">
-          {patterns.mostRecurring.map((location) => (
-            <li key={`${location.workplaceId}-${location.categoryName}-${location.location}`}>
-              {/* Kortet länkar till arbetsplatsens arkiv med platsen som söktext, samma länk som på ett återkommande problem. */}
-              <Link className="card link" to={archiveSearchPath(location.workplaceId, location.location)}>
-                <b>
-                  {location.location} – {location.categoryName}
-                </b>
-                <small>
-                  {location.workplaceName} · {location.count} gånger
-                </small>
-              </Link>
-            </li>
-          ))}
-        </ol>
-      )}
+      {/* En del per arbetsplats (S4): en lagning beställs för ett visst fartyg, så varje fartyg och terminalen
+          har sin egen lista. API:t har redan delat upp och sorterat. Här ritas bara det som kom. */}
+      {patterns.recurringPerWorkplace.map((workplace) => (
+        // <section> med aria-labelledby talar om för en skärmläsare att delen hör ihop med sin rubrik.
+        <section
+          className="workplace-recurring"
+          key={workplace.workplaceId}
+          aria-labelledby={`recurring-${workplace.workplaceId}`}
+        >
+          <h3 id={`recurring-${workplace.workplaceId}`}>{workplace.workplaceName}</h3>
+
+          {workplace.locations.length === 0 ? (
+            // US-3.2, andra kriteriet: arbetsplatsen visas ändå, med beskedet att den inte har några.
+            <p className="empty">Inga återkommande problem under perioden.</p>
+          ) : (
+            // En ordnad lista (<ol>), eftersom ordningen betyder något: flest först. Högst fem rader.
+            <ol className="issue-list">
+              {workplace.locations.map((location) => (
+                <li key={`${location.categoryName}-${location.location}`}>
+                  {/* Kortet länkar till arbetsplatsens arkiv med platsen som söktext, samma länk som på ett återkommande problem. */}
+                  <Link className="card link" to={archiveSearchPath(workplace.workplaceId, location.location)}>
+                    <b>
+                      {location.location} – {location.categoryName}
+                    </b>
+                    <small>{location.count} gånger</small>
+                  </Link>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+      ))}
     </>
   )
 }

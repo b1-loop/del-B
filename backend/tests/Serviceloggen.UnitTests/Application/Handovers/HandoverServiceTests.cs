@@ -272,7 +272,7 @@ public class HandoverServiceTests
     public async Task GetPending_ShiftLeader_ReturnsTheHandoversWaitingForThem()
     {
         var waiting = new HandoverDetails(7, "Anton", Noon, "Tekniker kommer 06:00.", null, null,
-            new[] { new HandoverIssueItem(100, "Hytt 7312", "Hytt", IsRecurring: true, IssueStatus.Open) });
+            new[] { new HandoverIssueItem(100, "Hytt 7312", "Hytt", IsRecurring: true, IssueSeverity.High, IssueStatus.Open) });
         _handovers.AddPending(MajaId, waiting);
 
         var pending = await _service.GetPendingAsync(Maja, Noon);
@@ -638,7 +638,7 @@ public class HandoverServiceTests
         public void AddOpen(int workplaceId, params int[] issueIds)
         {
             _open[workplaceId] = issueIds
-                .Select(id => new OpenIssueItem(id, $"Plats {id}", "Hytt", "Ida", DayStart, IsRecurring: false))
+                .Select(id => new OpenIssueItem(id, $"Plats {id}", "Hytt", "Ida", DayStart, IsRecurring: false, IssueSeverity.Medium))
                 .ToList();
         }
 

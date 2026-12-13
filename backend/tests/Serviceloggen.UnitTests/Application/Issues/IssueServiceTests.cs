@@ -32,8 +32,8 @@ public class IssueServiceTests
     // ett problem på fartyget och ett i terminalen.
     public IssueServiceTests()
     {
-        _issues.Add(ShipId, new OpenIssueItem(10, "Hytt 7312", "Hytt", "Ida", DateTime.UtcNow, IsRecurring: true));
-        _issues.Add(TerminalId, new OpenIssueItem(20, "Incheckning fil 3", "Skyltning", "Omar", DateTime.UtcNow, IsRecurring: false));
+        _issues.Add(ShipId, new OpenIssueItem(10, "Hytt 7312", "Hytt", "Ida", DateTime.UtcNow, IsRecurring: true, IssueSeverity.High));
+        _issues.Add(TerminalId, new OpenIssueItem(20, "Incheckning fil 3", "Skyltning", "Omar", DateTime.UtcNow, IsRecurring: false, IssueSeverity.Low));
         // Den riktiga behörighetsregeln (WorkplaceAccess) används, med en fake bara för databasen under den.
         // Testerna här bevisar därför regeln och att IssueService verkligen frågar den.
         // Validatorn är också den riktiga. Den har inga beroenden och behöver ingen fake.
@@ -198,7 +198,7 @@ public class IssueServiceTests
             new(IssueEventType.Created, IssueStatus.Open, Comment: null, "Ida", loggedAt),
         };
 
-        return new IssueDetails(id, workplaceId, workplaceName, location, CabinCategoryId, "Hytt", "Beskrivning", IssueStatus.Open,
+        return new IssueDetails(id, workplaceId, workplaceName, location, CabinCategoryId, "Hytt", "Beskrivning", IssueStatus.Open, IssueSeverity.Medium,
             isRecurring, "Ida", loggedAt, Version: 1, history);
     }
 
@@ -700,7 +700,7 @@ public class IssueServiceTests
 
     // Idas påhittade inloggning på fartyget, och ett öppet problem som Anton loggade i hytt 7312 för en timme sedan.
     private static readonly CurrentUser IdaOnShip = new(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
-    private static readonly OpenIssueItem OpenCabin7312 = new(55, "Hytt 7312", "Hytt", "Anton", Now.AddHours(-1), IsRecurring: false);
+    private static readonly OpenIssueItem OpenCabin7312 = new(55, "Hytt 7312", "Hytt", "Anton", Now.AddHours(-1), IsRecurring: false, IssueSeverity.Medium);
 
     // US-1.3, första kriteriet: samma kategori och plats är redan öppet på fartyget. Ingenting sparas,
     // och felet bär med sig det befintliga problemet, så att appen kan visa det.

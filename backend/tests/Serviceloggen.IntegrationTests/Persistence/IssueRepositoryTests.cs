@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Serviceloggen.Application.Abstractions;
+using Serviceloggen.Domain.Entities;
 using Serviceloggen.Domain.Enums;
 using Serviceloggen.Infrastructure.Persistence;
 
@@ -38,13 +39,72 @@ public class IssueRepositoryTests
         Assert.True(shop.CreatedAt < cabin.CreatedAt);
         Assert.True(list.ToList().IndexOf(cabin) < list.ToList().IndexOf(shop));
 
-        // Så: hela listan följer regeln. Inget återkommande problem kommer efter ett som inte är det,
-        // och inom varje grupp står det äldsta först.
+        // Så: hela listan följer regeln. Hög svårighetsgrad står överst, inget återkommande problem kommer
+        // efter ett som inte är det, och inom varje grupp står det äldsta först.
         var expectedOrder = list
-            .OrderByDescending(item => item.IsRecurring)
+            .OrderByDescending(item => item.Severity == IssueSeverity.High)
+            .ThenByDescending(item => item.IsRecurring)
             .ThenBy(item => item.CreatedAt)
+            .ThenBy(item => item.Id)
             .ToList();
         Assert.Equal(expectedOrder, list);
+    }
+
+    // US-1.4, andra kriteriet: Hög svårighetsgrad ligger överst (S8). Under dem kommer återkommande först, sedan äldst.
+    // Testet har en egen arbetsplats med fem problem, så att ordningen går att kontrollera exakt.
+    // Problemen sparas i en annan ordning än den väntade, så att id-numren inte råkar ge rätt svar.
+    [Fact]
+    public async Task GetOpenByWorkplace_MixedSeverities_PutsHighFirstThenRecurringThenOldest()
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var issues = scope.ServiceProvider.GetRequiredService<IIssueRepository>();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        // Givet: en egen rutt och ett eget fartyg, som inga andra tester loggar på.
+        var route = new Route($"Testrutt Ordning {Guid.NewGuid():N}");
+        db.Routes.Add(route);
+        await db.SaveChangesAsync();
+        var ship = new Workplace(route.Id, WorkplaceType.Ship, "M/S Testordning");
+        db.Workplaces.Add(ship);
+        await db.SaveChangesAsync();
+
+        var categoryId = await db.Categories.Select(category => category.Id).FirstAsync();
+        var userId = await db.Users.Select(user => user.Id).FirstAsync();
+        var now = DateTime.UtcNow;
+
+        // Hjälpfunktion: ett problem med en nivå, en ålder i timmar och om det är återkommande.
+        Issue Create(string location, IssueSeverity severity, int hoursAgo, bool recurring)
+        {
+            var issue = new Issue(ship.Id, departureId: null, categoryId, userId, location, "Testbeskrivning.", severity, now.AddHours(-hoursAgo));
+            if (recurring)
+            {
+                issue.MarkAsRecurring();
+            }
+
+            return issue;
+        }
+
+        db.Issues.AddRange(
+            Create("Låg, äldst av alla", IssueSeverity.Low, hoursAgo: 72, recurring: false),
+            Create("Hög, nyast", IssueSeverity.High, hoursAgo: 1, recurring: false),
+            Create("Medel, återkommande", IssueSeverity.Medium, hoursAgo: 48, recurring: true),
+            Create("Hög, äldre", IssueSeverity.High, hoursAgo: 5, recurring: false),
+            Create("Hög, återkommande", IssueSeverity.High, hoursAgo: 2, recurring: true));
+        await db.SaveChangesAsync();
+
+        // När: fartygets öppna problem hämtas.
+        var list = await issues.GetOpenByWorkplaceAsync(ship.Id);
+
+        // Så: de tre med Hög står först, fast det äldsta problemet har Låg. Bland dem går det återkommande först,
+        // sedan det äldre. Därefter det återkommande med Medel, och sist det med Låg.
+        Assert.Equal(
+            new[] { "Hög, återkommande", "Hög, äldre", "Hög, nyast", "Medel, återkommande", "Låg, äldst av alla" },
+            list.Select(item => item.Location));
+
+        // Så: varje rad bär sin svårighetsgrad, så att listan kan visa den (US-1.4, första kriteriet).
+        Assert.Equal(
+            new[] { IssueSeverity.High, IssueSeverity.High, IssueSeverity.High, IssueSeverity.Medium, IssueSeverity.Low },
+            list.Select(item => item.Severity));
     }
 
     // US-1.4: raden har det som kortet i startvyn visar, med namn i stället för id-nummer.

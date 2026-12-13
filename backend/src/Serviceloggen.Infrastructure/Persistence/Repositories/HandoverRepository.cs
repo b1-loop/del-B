@@ -1,3 +1,4 @@
+using Serviceloggen.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Serviceloggen.Application.Abstractions;
@@ -159,14 +160,15 @@ public class HandoverRepository : IHandoverRepository
             from link in handover.Issues
             join issue in _db.Issues on link.IssueId equals issue.Id
             join category in _db.Categories on issue.CategoryId equals category.Id
-            // Samma ordning som i listan över öppna problem: återkommande först, sedan äldst först.
-            orderby issue.IsRecurring descending, issue.CreatedAt, issue.Id
+            // Samma ordning som i listan över öppna problem: Hög svårighetsgrad först (S8),
+            // sedan återkommande, sedan äldst först.
+            orderby issue.Severity == IssueSeverity.High descending, issue.IsRecurring descending, issue.CreatedAt, issue.Id
             select new
             {
                 HandoverId = handover.Id,
                 // Statusen är den som gäller nu. Ett problem som har stängts efter överlämningen står kvar i listan,
                 // men som stängt.
-                Item = new HandoverIssueItem(issue.Id, issue.Location, category.Name, issue.IsRecurring, issue.Status),
+                Item = new HandoverIssueItem(issue.Id, issue.Location, category.Name, issue.IsRecurring, issue.Severity, issue.Status),
             })
             .ToListAsync();
 

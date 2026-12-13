@@ -201,6 +201,13 @@ public class LogIssueEndpointTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var issueId = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
         Assert.Equal(expected, await GetSeverityAsync(issueId));
+
+        // Så: svårighetsgraden syns som text i svaren, både på problemets sida och i listan över öppna problem (US-1.4).
+        var details = await client.GetFromJsonAsync<JsonElement>($"/api/issues/{issueId}");
+        Assert.Equal(sent, details.GetProperty("severity").GetString());
+        var list = await client.GetFromJsonAsync<JsonElement>($"/api/workplaces/{_testShipId}/issues");
+        var row = list.EnumerateArray().Single(item => item.GetProperty("id").GetInt32() == issueId);
+        Assert.Equal(sent, row.GetProperty("severity").GetString());
     }
 
     // US-1.1, andra kriteriet: saknas bara svårighetsgraden sparas inget, och svaret pekar ut just det fältet.

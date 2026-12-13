@@ -20,7 +20,7 @@ public class IssueRepository : IIssueRepository
 
     // Hämtar de öppna problemen på en arbetsplats som färdiga rader till listan (US-1.4).
     // Hela frågan körs i databasen som en enda SQL-fråga. Inga entiteter läses upp,
-    // bara de sex värden som OpenIssueItem består av.
+    // bara de sju värden som OpenIssueItem består av.
     public async Task<IReadOnlyList<OpenIssueItem>> GetOpenByWorkplaceAsync(int workplaceId)
     {
         var query =
@@ -32,9 +32,14 @@ public class IssueRepository : IIssueRepository
             // Bara den här arbetsplatsen, och bara öppna problem. Stängda hör till arkivet.
             // De här två kolumnerna har ett gemensamt index (se IssueConfiguration), så sökningen är snabb.
             where issue.WorkplaceId == workplaceId && issue.Status == IssueStatus.Open
-            // Återkommande först. "descending" behövs eftersom false sorteras före true.
-            // Därefter äldst först, så att det som har väntat längst hamnar högst upp.
-            orderby issue.IsRecurring descending, issue.CreatedAt
+            // Ordningen har tre steg (US-1.4):
+            //   1. Hög svårighetsgrad överst (S8). Jämförelsen ger sant eller falskt,
+            //      och "descending" behövs eftersom falskt sorteras före sant.
+            //      Bara Hög lyfts upp. Medel går inte före Låg, för det säger kravet inget om.
+            //   2. Återkommande före övriga (KF-6).
+            //   3. Äldst först, så att det som har väntat längst hamnar högst upp.
+            //      Id är sista nyckeln, så att ordningen är bestämd även när två har samma tid.
+            orderby issue.Severity == IssueSeverity.High descending, issue.IsRecurring descending, issue.CreatedAt, issue.Id
             // Projektionen: plocka ihop en rad till listan ur de tre tabellerna.
             select new OpenIssueItem(
                 issue.Id,
@@ -42,7 +47,8 @@ public class IssueRepository : IIssueRepository
                 category.Name,
                 createdBy.Name,
                 issue.CreatedAt,
-                issue.IsRecurring);
+                issue.IsRecurring,
+                issue.Severity);
 
         // Först här skickas frågan till databasen. Raderna ovanför beskriver bara vad vi vill ha.
         return await query.ToListAsync();
@@ -70,7 +76,8 @@ public class IssueRepository : IIssueRepository
                 category.Name,
                 createdBy.Name,
                 issue.CreatedAt,
-                issue.IsRecurring);
+                issue.IsRecurring,
+                issue.Severity);
 
         return await query.ToListAsync();
     }
@@ -165,6 +172,7 @@ public class IssueRepository : IIssueRepository
                 CategoryName = category.Name,
                 issue.Description,
                 issue.Status,
+                issue.Severity,
                 issue.IsRecurring,
                 CreatedByName = createdBy.Name,
                 issue.CreatedAt,
@@ -206,6 +214,7 @@ public class IssueRepository : IIssueRepository
             head.CategoryName,
             head.Description,
             head.Status,
+            head.Severity,
             head.IsRecurring,
             head.CreatedByName,
             head.CreatedAt,

@@ -20,6 +20,9 @@ public class PatternServiceTests
     // Sara är ruttansvarig för rutt 1. Robin är ruttansvarig för rutt 2.
     private static readonly CurrentUser Sara = new(Id: 30, UserRole.RouteManager, WorkplaceId: null);
     private static readonly CurrentUser Robin = new(Id: 31, UserRole.RouteManager, WorkplaceId: null);
+
+    // Admin står inte som ansvarig för någon rutt och har ingen arbetsplats.
+    private static readonly CurrentUser Admin = new(Id: 90, UserRole.Admin, WorkplaceId: null);
     private static readonly DateTime From = new(2026, 11, 10, 9, 0, 0, DateTimeKind.Utc);
 
     private readonly FakePatternRepository _patterns = new();
@@ -240,20 +243,54 @@ public class PatternServiceTests
 
     // ---- Vem som får se mönstren (behörighetsmatrisen, MB-3) ----
 
-    // Bara ruttansvarig får se mönster. Personal och skiftledare på ruttens fartyg nekas, och admin också.
-    // Rollen står i token, så databasen tillfrågas aldrig.
+    // Personal och skiftledare på ruttens fartyg får inte se mönster.
+    // Rollen står i token, så databasen tillfrågas aldrig. (Fram till beslut 92 stod admin också här.)
     [Theory]
     [InlineData(UserRole.Staff)]
     [InlineData(UserRole.ShiftLeader)]
-    [InlineData(UserRole.Admin)]
-    public async Task GetRoutePatterns_RoleThatIsNotRouteManager_ThrowsWithoutAskingTheDatabase(UserRole role)
+    public async Task GetRoutePatterns_StaffAndShiftLeader_ThrowWithoutAskingTheDatabase(UserRole role)
     {
         var user = new CurrentUser(Id: Sara.Id, role, WorkplaceId: ShipId);
 
         await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetRoutePatternsAsync(user, RouteId, workplaceId: null, From));
 
         Assert.Empty(_patterns.RouteRequests);
+        Assert.Empty(_patterns.AnyRouteRequests);
         Assert.Empty(_patterns.IssueRequests);
+    }
+
+    // #87 (beslut 92): admin får se mönstren för alla rutter, utan att stå som ansvarig för någon.
+    [Theory]
+    [InlineData(RouteId, "Göteborg–Frederikshavn")]
+    [InlineData(OtherRouteId, "Annan rutt")]
+    public async Task GetRoutePatterns_Admin_GetsPatternsForAnyRoute(int routeId, string expectedName)
+    {
+        var patterns = await _service.GetRoutePatternsAsync(Admin, routeId, workplaceId: null, From);
+
+        Assert.Equal(expectedName, patterns.RouteName);
+        Assert.Equal(routeId, Assert.Single(_patterns.AnyRouteRequests));
+        Assert.Empty(_patterns.RouteRequests);
+    }
+
+    // #87: en rutt som inte finns ger admin samma nej som alla andra, och inga problem hämtas.
+    // Filtret får också bara peka på en arbetsplats på rutten, för admin som för ruttansvarig.
+    [Theory]
+    [InlineData(999, null)]
+    [InlineData(RouteId, ForeignWorkplaceId)]
+    public async Task GetRoutePatterns_AdminWithMissingRouteOrWorkplaceOnAnotherRoute_ThrowsWithoutFetchingIssues(int routeId, int? workplaceId)
+    {
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetRoutePatternsAsync(Admin, routeId, workplaceId, From));
+
+        Assert.Empty(_patterns.IssueRequests);
+    }
+
+    // En ruttansvarig går aldrig admins väg: frågan om en rutt oavsett ansvarig ställs inte för henne.
+    [Fact]
+    public async Task GetRoutePatterns_RouteManager_NeverAsksForARouteRegardlessOfManager()
+    {
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetRoutePatternsAsync(Sara, OtherRouteId, workplaceId: null, From));
+
+        Assert.Empty(_patterns.AnyRouteRequests);
     }
 
     // En ruttansvarig får inte se en annan rutts mönster. Rollen räcker inte, kopplingen till rutten krävs.
@@ -310,6 +347,17 @@ public class PatternServiceTests
 
             // Finns inte paret (rutt, användare) blir svaret null, precis som i det riktiga repositoryt.
             return Task.FromResult(_routes.GetValueOrDefault((routeId, userId)));
+        }
+
+        // Frågorna efter en rutt oavsett ansvarig. Bara admin ska ge upphov till sådana.
+        public List<int> AnyRouteRequests { get; } = new();
+
+        public Task<ManagedRoute?> GetRouteAsync(int routeId)
+        {
+            AnyRouteRequests.Add(routeId);
+
+            // Rutten finns om någon ansvarar för den i faken. Vem det är spelar ingen roll här.
+            return Task.FromResult(_routes.Where(pair => pair.Key.RouteId == routeId).Select(pair => pair.Value).FirstOrDefault());
         }
 
         // Problemen som frågan lämnar tillbaka, i den ordning testet lade in dem (äldst först).

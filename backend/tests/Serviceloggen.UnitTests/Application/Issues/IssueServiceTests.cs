@@ -100,13 +100,30 @@ public class IssueServiceTests
         Assert.Equal(other.Message, unknown.Message);
     }
 
-    // Behörighetsmatrisen: admin ser inga problem, på någon arbetsplats.
-    [Fact]
-    public async Task GetOpenIssues_Admin_Throws()
+    // #87, första kriteriet: admin ser de öppna problemen på alla arbetsplatser, både fartyg och terminal.
+    // Admin har ingen arbetsplats i token och ingen rutt. Det enda som slås upp är att arbetsplatsen finns.
+    // (Fram till beslut 92 sa det här testet att admin nekades, enligt Del A:s behörighetsmatris.)
+    [Theory]
+    [InlineData(ShipId, "Hytt 7312")]
+    [InlineData(TerminalId, "Incheckning fil 3")]
+    public async Task GetOpenIssues_Admin_ReturnsIssuesForEveryWorkplace(int workplaceId, string expectedLocation)
     {
         var admin = new CurrentUser(Id: 9, UserRole.Admin, WorkplaceId: null);
 
-        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetOpenIssuesAsync(admin, ShipId));
+        var list = await _service.GetOpenIssuesAsync(admin, workplaceId);
+
+        Assert.Equal(expectedLocation, Assert.Single(list).Location);
+        Assert.Equal(workplaceId, Assert.Single(_workplaces.ExistsChecks));
+        Assert.Empty(_workplaces.RouteChecks);
+    }
+
+    // #87: en arbetsplats som inte finns ger admin samma nej som alla andra får, och problemen hämtas aldrig.
+    [Fact]
+    public async Task GetOpenIssues_AdminAndWorkplaceThatDoesNotExist_ThrowsAndNeverFetchesIssues()
+    {
+        var admin = new CurrentUser(Id: 9, UserRole.Admin, WorkplaceId: null);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetOpenIssuesAsync(admin, 404));
 
         Assert.Empty(_issues.RequestedWorkplaceIds);
     }
@@ -349,14 +366,22 @@ public class IssueServiceTests
         Assert.DoesNotContain("Terminal", error.Message);
     }
 
-    // Behörighetsmatrisen: admin läser inga problem.
-    [Fact]
-    public async Task GetIssue_Admin_Throws()
+    // #87, första kriteriet: admin läser ett problem med historik på vilken arbetsplats som helst.
+    // Problemet är öppet, men admin får inte rätta det, så CanCorrect är false och appen visar ingen knapp.
+    // (Fram till beslut 92 sa det här testet att admin nekades.)
+    [Theory]
+    [InlineData(ShipIssueId, "Hytt 7312")]
+    [InlineData(TerminalIssueId, "Incheckning fil 3")]
+    public async Task GetIssue_Admin_ReturnsIssueOnAnyWorkplaceButCannotCorrectIt(int issueId, string expectedLocation)
     {
         AddOneIssuePerWorkplace();
         var admin = new CurrentUser(Id: 9, UserRole.Admin, WorkplaceId: null);
 
-        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetIssueAsync(admin, ShipIssueId, Now));
+        var issue = await _service.GetIssueAsync(admin, issueId, Now);
+
+        Assert.Equal(expectedLocation, issue.Location);
+        Assert.NotEmpty(issue.History);
+        Assert.False(issue.CanCorrect);
     }
 
     // Ruttansvarig läser problem på alla arbetsplatser på sin rutt.
@@ -857,13 +882,37 @@ public class IssueServiceTests
         Assert.Single(_issues.SearchRequests);
     }
 
+    // #87: admin får söka i arkivet på vilken arbetsplats som helst. Sökningen görs mot just den arbetsplatsen.
+    // (Fram till beslut 92 stod admin bland dem som nekas i testet under.)
+    [Fact]
+    public async Task SearchClosed_Admin_IsAllowedOnAnyWorkplace()
+    {
+        _issues.SearchResult.Add(ClosedCabin7312);
+        var admin = new CurrentUser(Id: 99, UserRole.Admin, WorkplaceId: null);
+
+        var hits = await _service.SearchClosedIssuesAsync(admin, ShipId, "hytt 7312", closedFromUtc: null);
+
+        Assert.Single(hits);
+        Assert.Single(_issues.SearchRequests);
+    }
+
+    // #87: en arbetsplats som inte finns ger admin samma nej som alla andra, och ingen sökning görs.
+    [Fact]
+    public async Task SearchClosed_AdminAndWorkplaceThatDoesNotExist_ThrowsForbiddenWithoutSearching()
+    {
+        var admin = new CurrentUser(Id: 99, UserRole.Admin, WorkplaceId: null);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.SearchClosedIssuesAsync(admin, 404, "hytt", closedFromUtc: null));
+
+        Assert.Empty(_issues.SearchRequests);
+    }
+
     // US-5.2 och MB-3: den som inte får se arbetsplatsen nekas, och ingen sökning görs. Det gäller personal och
-    // skiftledare från terminalen, en ruttansvarig utan koppling till rutten, och admin.
+    // skiftledare från terminalen, och en ruttansvarig utan koppling till rutten.
     [Theory]
     [InlineData(UserRole.Staff, TerminalId)]
     [InlineData(UserRole.ShiftLeader, TerminalId)]
     [InlineData(UserRole.RouteManager, null)]
-    [InlineData(UserRole.Admin, null)]
     public async Task SearchClosed_UserWhoMayNotSeeTheWorkplace_ThrowsForbiddenWithoutSearching(UserRole role, int? workplaceId)
     {
         _issues.SearchResult.Add(ClosedCabin7312);
@@ -946,9 +995,10 @@ public class IssueServiceTests
     [Fact]
     public async Task SearchClosed_ForbiddenUserWithTooLongQuery_GetsForbiddenNotDomainException()
     {
-        var admin = new CurrentUser(Id: 99, UserRole.Admin, WorkplaceId: null);
+        // En ruttansvarig utan koppling till fartygets rutt. (Förut var det admin, som sedan #87 får söka.)
+        var stranger = new CurrentUser(Id: 99, UserRole.RouteManager, WorkplaceId: null);
 
-        await Assert.ThrowsAsync<ForbiddenException>(() => _service.SearchClosedIssuesAsync(admin, ShipId, new string('a', 500), closedFromUtc: null));
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.SearchClosedIssuesAsync(stranger, ShipId, new string('a', 500), closedFromUtc: null));
     }
 
     // ---- Kommentera ett problem (US-1.5, MB-3) ----
@@ -1677,6 +1727,17 @@ public class IssueServiceTests
             return Task.FromResult(_managed.Contains((workplaceId, userId)));
         }
 
+        // Arbetsplatserna som finns: fartyget och terminalen. Varje fråga om en arbetsplats finns skrivs upp.
+        public HashSet<int> Existing { get; } = new() { ShipId, TerminalId };
+
+        public List<int> ExistsChecks { get; } = new();
+
+        public Task<bool> ExistsAsync(int workplaceId)
+        {
+            ExistsChecks.Add(workplaceId);
+            return Task.FromResult(Existing.Contains(workplaceId));
+        }
+
         // Arbetsplatser som testerna har lagt in, med sin pågående avgång om de har någon.
         private readonly Dictionary<int, WorkplaceOverview> _overviews = new();
 
@@ -1695,6 +1756,11 @@ public class IssueServiceTests
         }
 
         public Task<IReadOnlyList<WorkplaceSummary>> GetManagedByAsync(int userId)
+        {
+            throw new NotSupportedException("Används inte av IssueService.");
+        }
+
+        public Task<IReadOnlyList<WorkplaceSummary>> GetAllAsync()
         {
             throw new NotSupportedException("Används inte av IssueService.");
         }

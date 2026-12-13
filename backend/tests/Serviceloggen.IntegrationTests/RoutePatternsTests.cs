@@ -284,13 +284,13 @@ public class RoutePatternsTests : IAsyncLifetime
     }
 
     // Behörighetsmatrisen och MB-3: bara ruttens egen ruttansvariga får se mönstren. Nekas gör grannruttens ruttansvariga,
-    // seed-datans ruttansvariga, personal och skiftledare på ruttens eget fartyg, och admin. Svaret innehåller inga problem.
+    // seed-datans ruttansvariga, och personal och skiftledare på ruttens eget fartyg. Svaret innehåller inga problem.
+    // Admin stod också här fram till #87 (beslut 92). Admins läsning bevisas i AdminReadAccessTests.
     [Theory]
     [InlineData(NeighbourRouteManagerNumber)]
     [InlineData("3001")]
     [InlineData(StaffNumber)]
     [InlineData(ShiftLeaderNumber)]
-    [InlineData("9001")]
     public async Task GetPatterns_UserWhoIsNotRouteManagerOfTheRoute_Returns403WithoutAnyData(string employeeNumber)
     {
         var client = await _factory.CreateClientForAsync(employeeNumber);

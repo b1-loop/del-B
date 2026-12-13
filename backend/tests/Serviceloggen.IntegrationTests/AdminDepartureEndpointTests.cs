@@ -285,16 +285,15 @@ public class AdminDepartureEndpointTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsJsonAsync("/api/admin/departures", Departure(Day(170), Day(170).AddHours(4)))).StatusCode);
     }
 
-    // Beslut 27 gäller fortfarande: admin har fått avgångarna, men ser inga problem och skickar inga meddelanden.
+    // Beslut 27 gäller fortfarande i den här delen: admin har fått avgångarna men skickar inga meddelanden (KF-1).
+    // Testet sa förut också att admin inte ser några problem. Den halvan togs bort i #87 (beslut 92): admin får nu läsa.
     [Fact]
-    public async Task Admin_StillCannotSeeIssuesOrSendMessages()
+    public async Task Admin_StillCannotSendMessages()
     {
         var admin = await _factory.CreateClientForAsync(AdminNumber);
 
-        var issues = await admin.GetAsync($"/api/workplaces/{_shipId}/issues");
         var message = await admin.PostAsJsonAsync("/api/departures/1/messages", new { text = "Från admin.", visibleFor = "OneHour" });
 
-        Assert.Equal(HttpStatusCode.Forbidden, issues.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, message.StatusCode);
     }
 }

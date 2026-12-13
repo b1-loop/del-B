@@ -7,7 +7,8 @@ import { PendingHandoverNotice } from './PendingHandoverNotice.tsx'
 
 // Startsidan efter inloggning. Den väljer vy efter vem som är inloggad (US-5.1):
 // personal och skiftledare har en arbetsplats och ser dess öppna problem,
-// ruttansvarig ser arbetsplatserna på sina rutter, och admin ser avgångarna, kan lägga in nya och har en länk till användarna.
+// ruttansvarig ser arbetsplatserna på sina rutter, och admin ser alla arbetsplatser och avgångarna, kan lägga in nya avgångar
+// och har en länk till användarna.
 // Det här valet är bara för att visa rätt sak. Vad var och en får se avgörs av API:t.
 export function HomePage() {
   const { state } = useAuth()
@@ -59,14 +60,15 @@ export function HomePage() {
         </>
       ) : user.role === 'RouteManager' ? (
         // Ruttansvarig: listan över arbetsplatserna på de egna rutterna (beslut 30).
-        <ManagedWorkplaces />
+        <ManagedWorkplaces scope="managed" />
       ) : user.role === 'Admin' ? (
-        // Admin: ser inga problem enligt behörighetsmatrisen, men lägger in avgångar (#49) och användare (#85).
-        // Länken till användarna ligger först, eftersom listan över avgångar kan bli lång.
+        // Admin: lägger in avgångar (#49) och användare (#85), och får läsa problemen på alla arbetsplatser (#87, beslut 92).
+        // Länken till användarna ligger först och arbetsplatserna före avgångarna, eftersom listan över avgångar kan bli lång.
         <>
           <Link className="btn ghost" to="/anvandare">
             Användare
           </Link>
+          <ManagedWorkplaces scope="all" />
           <AdminDepartures />
         </>
       ) : (

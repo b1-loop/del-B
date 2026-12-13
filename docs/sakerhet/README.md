@@ -260,6 +260,30 @@ Admin kan sedan #85 skapa konton genom `POST /api/admin/users`. Det är den kän
 - **Det sparas inte vem som lade in ett konto eller när.**
 - **Att lösenordet aldrig hamnar i en logg har inget test.** Koden är läst: API:t loggar inte anropens eller svarens innehåll.
 - **Admins token gäller i 12 timmar** (fynd 6). Den som kommer över den kan skapa konton under den tiden, men bara för personal och skiftledare.
+
+## Tillägg: admin läser alla problem
+
+Admin får sedan #87 läsa problemen på alla arbetsplatser, med historik och arkiv, och mönster och mätvärden för alla rutter. Det avviker från Del A:s behörighetsmatris, som säger att admin inte ser några problem (beslut 92).
+
+**Vad det ändrar för säkerheten:** förut fanns inget konto som såg mer än en arbetsplats eller en rutt. Nu ser ett konto allt, med namnen på dem som har loggat och kommenterat. Adminkontot var redan det känsligaste, eftersom det skapar inloggningar. Nu är det också det som läcker mest om någon kommer över det.
+
+| Hot | Skydd | Bevis |
+|---|---|---|
+| Admin, eller någon som kommit över admins konto, ändrar problem | Reglerna för att logga, ändra och stänga räknar upp sina roller, och admin står inte där. Ändringen i #87 rör bara läsregeln. | Integrationstest: logga, kommentera, rätta, stänga, lämna över, kvittera, skicka och ta bort meddelande ger 403 med giltig kropp, och antalet problem, händelser, överlämningar och meddelanden är oförändrat efteråt |
+| Läsrätten för admin öppnar samma väg för andra roller | Admin har en egen gren i regeln. Sista grenen nekar alla roller som inte nämns. | Integrationstest: personal och skiftledare nekas terminalen på samma rutt, listan över arbetsplatser, mönstren och mätvärdena. En ruttansvarig för en annan rutt nekas. |
+| En ruttansvarig får en annan rutts mönster genom frågan som hämtar en rutt utan att kontrollera ansvarig | Bara admins gren i `RouteAccess` ställer den frågan | Enhetstest: frågan ställs aldrig för en ruttansvarig. När regeln ändrades med flit blev sex tester röda. |
+| Admin tar reda på vilka arbetsplatser och rutter som finns genom att prova nummer | Admin får ändå listan över alla. Ett nummer som inte finns ger 403, som för alla andra, och inte 404 eller 500. | Integrationstest med sex adresser |
+| Appen visar knappar som API:t nekar | Formulären ritas bara för personal och skiftledare, och knappen Rätta styrs av API:ts svar | Webbläsarprov: admin ser inga formulär och inga knappar på ett problem. `/logga` och `/meddelande` skickar till startsidan. |
+
+**Webbläsarprovet** kördes lokalt mot en tillfällig databas. Admin öppnade båda arbetsplatserna, ett problem, arkivet och mönstervyn. Antalet problem och händelser i databasen var detsamma före och efter.
+
+**Det som inte är visat, och det som är kvar:**
+
+- **Inget av det här är provat med curl mot den driftsatta appen.** Bevisen ovan är automatiska tester och ett lokalt webbläsarprov. Tabellen "Före och efter" längre upp gäller läget före #87.
+- **Raden om `PUT` under "Det som höll" stämmer inte längre.** Den säger att `PUT` på ett problem ger 405. Sedan #91 finns `PUT /api/issues/{id}` för att rätta ett öppet problem. Den är provad med automatiska tester, men inte med curl mot driften.
+- **Det sparas inte vad admin har läst.** Det finns ingen logg över läsningar, för någon roll.
+- **Admins token gäller i 12 timmar** (fynd 6). Den som kommer över den kan läsa allt under den tiden.
+- **Testlösenordet för admin står öppet i README**, som för alla testkonton. Det går bra eftersom all data är påhittad. Med riktig data hade adminkontot behövt ett eget lösenord och helst inloggning i två steg.
 ## Spår i driften
 
 Genomgången lämnade två spår i testdatan: det stängda problemet nr 19, "Sakerhetsprov XSS", som ligger i arkivet för fartyget, och adminkontot som var låst i 15 minuter.

@@ -58,18 +58,20 @@ public class WorkplaceService
             ?? throw new InvalidOperationException($"Arbetsplatsen {user.WorkplaceId} som användaren {user.Id} hör till finns inte.");
     }
 
-    // Hämtar arbetsplatserna på den inloggade ruttansvarigas rutter (US-5.2, andra kriteriet).
+    // Hämtar arbetsplatserna som den inloggade får välja bland: för ruttansvarig de på hens rutter
+    // (US-5.2, andra kriteriet), för admin alla som finns (#87, beslut 92).
     // Även här finns ingen parameter för vems rutter det gäller. De slås upp på användarens eget id,
     // så det går inte att fråga efter någon annans.
     public async Task<IReadOnlyList<WorkplaceSummary>> GetManagedWorkplacesAsync(CurrentUser user)
     {
-        // Bara ruttansvarig har rutter (behörighetsmatrisen). Personal och skiftledare har en arbetsplats
-        // och använder GetMyWorkplaceAsync i stället. Admin ser inga problem alls.
-        if (user.Role != UserRole.RouteManager)
+        // "switch" väljer en rad efter rollen, som i WorkplaceAccess. Personal och skiftledare har en arbetsplats
+        // och använder GetMyWorkplaceAsync i stället. De hamnar på sista raden och nekas,
+        // och det gör också en roll som läggs till senare.
+        return user.Role switch
         {
-            throw new ForbiddenException("Bara ruttansvariga har rutter att visa.");
-        }
-
-        return await _workplaces.GetManagedByAsync(user.Id);
+            UserRole.RouteManager => await _workplaces.GetManagedByAsync(user.Id),
+            UserRole.Admin => await _workplaces.GetAllAsync(),
+            _ => throw new ForbiddenException("Du har inga arbetsplatser att välja bland.")
+        };
     }
 }

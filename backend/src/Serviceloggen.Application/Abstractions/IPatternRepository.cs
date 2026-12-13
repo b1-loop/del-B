@@ -11,6 +11,9 @@ public interface IPatternRepository
     // så den som frågar kan inte skilja de två fallen åt (MB-3).
     // Metoden tittar inte på användarens roll. Den kontrollerar användningsfallet innan det anropar hit.
     Task<ManagedRoute?> GetRouteManagedByAsync(int routeId, int userId);
+    // Hämtar rutten med sina arbetsplatser, oavsett vem som ansvarar för den (#87). Svaret är null om rutten inte finns.
+    // Metoden kontrollerar inte vem som frågar. Det gör RouteAccess: bara admin får en rutt den här vägen.
+    Task<ManagedRoute?> GetRouteAsync(int routeId);
 
     // Hämtar problemen som har loggats på ruttens arbetsplatser, öppna som stängda, äldst först.
     // "workplaceId" begränsar till en arbetsplats. Null betyder alla på rutten.

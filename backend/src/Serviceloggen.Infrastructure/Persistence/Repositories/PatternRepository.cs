@@ -34,16 +34,36 @@ public class PatternRepository : IPatternRepository
             return null;
         }
 
-        // Fråga 2: ruttens arbetsplatser, fartyg före terminaler och sedan i namnordning,
-        // samma ordning som i ruttansvarigs lista över arbetsplatser.
-        var workplaces = await _db.Workplaces
+        return new ManagedRoute(route.Id, route.Name, await WorkplacesOnAsync(routeId));
+    }
+
+    // Hämtar rutten med sina arbetsplatser, oavsett vem som ansvarar för den (#87). Null om rutten inte finns.
+    // Skillnaden mot metoden ovanför är att kopplingen till RouteManagers saknas.
+    public async Task<ManagedRoute?> GetRouteAsync(int routeId)
+    {
+        var route = await _db.Routes
+            .Where(r => r.Id == routeId)
+            .Select(r => new { r.Id, r.Name })
+            .SingleOrDefaultAsync();
+
+        if (route is null)
+        {
+            return null;
+        }
+
+        return new ManagedRoute(route.Id, route.Name, await WorkplacesOnAsync(routeId));
+    }
+
+    // Fråga 2 för båda metoderna ovanför: ruttens arbetsplatser, fartyg före terminaler och sedan i namnordning,
+    // samma ordning som i ruttansvarigs lista över arbetsplatser.
+    private async Task<IReadOnlyList<RouteWorkplace>> WorkplacesOnAsync(int routeId)
+    {
+        return await _db.Workplaces
             .Where(workplace => workplace.RouteId == routeId)
             .OrderBy(workplace => workplace.Type)
             .ThenBy(workplace => workplace.Name)
             .Select(workplace => new RouteWorkplace(workplace.Id, workplace.Name))
             .ToListAsync();
-
-        return new ManagedRoute(route.Id, route.Name, workplaces);
     }
 
     // Hämtar problemen som har loggats på ruttens arbetsplatser, öppna som stängda, äldst först.

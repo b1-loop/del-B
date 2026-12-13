@@ -18,6 +18,9 @@ public class MetricsServiceTests
     // Sara är ruttansvarig för rutt 1. Robin är ruttansvarig för rutt 2.
     private static readonly CurrentUser Sara = new(Id: 30, UserRole.RouteManager, WorkplaceId: null);
     private static readonly CurrentUser Robin = new(Id: 31, UserRole.RouteManager, WorkplaceId: null);
+
+    // Admin står inte som ansvarig för någon rutt och har ingen arbetsplats.
+    private static readonly CurrentUser Admin = new(Id: 90, UserRole.Admin, WorkplaceId: null);
     private static readonly DateTime Now = new(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc);
 
     private readonly FakeRoutes _routes = new();
@@ -84,12 +87,35 @@ public class MetricsServiceTests
 
     // ---- Det som ska nekas (behörighetsmatrisen, MB-3) ----
 
-    // Personal, skiftledare och admin får aldrig se mätvärden, och databasen tillfrågas inte ens.
+    // #87 (beslut 92): admin får mätvärdena för alla rutter, utan att stå som ansvarig för någon.
+    [Theory]
+    [InlineData(RouteId, "Göteborg–Frederikshavn")]
+    [InlineData(OtherRouteId, "Annan rutt")]
+    public async Task GetRouteMetrics_Admin_GetsMetricsForAnyRoute(int routeId, string expectedName)
+    {
+        var metrics = await _service.GetRouteMetricsAsync(Admin, routeId, Now);
+
+        Assert.Equal(expectedName, metrics.RouteName);
+        Assert.Equal(routeId, Assert.Single(_metrics.IssueRequests));
+        Assert.Empty(_routes.Requests);
+    }
+
+    // #87: en rutt som inte finns ger admin samma nej som alla andra, och inga rader hämtas.
+    [Fact]
+    public async Task GetRouteMetrics_AdminAndRouteThatDoesNotExist_IsForbiddenAndNothingIsFetched()
+    {
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetRouteMetricsAsync(Admin, routeId: 999, Now));
+
+        Assert.Empty(_metrics.IssueRequests);
+        Assert.Empty(_metrics.HandoverRequests);
+    }
+
+    // Personal och skiftledare får aldrig se mätvärden, och databasen tillfrågas inte ens.
+    // (Fram till beslut 92 stod admin också här.)
     [Theory]
     [InlineData(UserRole.Staff)]
     [InlineData(UserRole.ShiftLeader)]
-    [InlineData(UserRole.Admin)]
-    public async Task GetRouteMetrics_OtherRoles_AreForbiddenWithoutAskingTheDatabase(UserRole role)
+    public async Task GetRouteMetrics_StaffAndShiftLeader_AreForbiddenWithoutAskingTheDatabase(UserRole role)
     {
         // Samma id som Sara, för att visa att det är rollen som stoppar och inte id:t.
         var user = new CurrentUser(Sara.Id, role, WorkplaceId: 10);
@@ -97,6 +123,7 @@ public class MetricsServiceTests
         await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetRouteMetricsAsync(user, RouteId, Now));
 
         Assert.Empty(_routes.Requests);
+        Assert.Empty(_routes.AnyRouteRequests);
         Assert.Empty(_metrics.IssueRequests);
         Assert.Empty(_metrics.HandoverRequests);
     }
@@ -142,6 +169,15 @@ public class MetricsServiceTests
 
             // Finns inte paret (rutt, användare) blir svaret null, precis som i det riktiga repositoryt.
             return Task.FromResult(_routes.GetValueOrDefault((routeId, userId)));
+        }
+
+        // Frågorna efter en rutt oavsett ansvarig. Bara admin ska ge upphov till sådana.
+        public List<int> AnyRouteRequests { get; } = new();
+
+        public Task<ManagedRoute?> GetRouteAsync(int routeId)
+        {
+            AnyRouteRequests.Add(routeId);
+            return Task.FromResult(_routes.Where(pair => pair.Key.RouteId == routeId).Select(pair => pair.Value).FirstOrDefault());
         }
 
         // Mätvärdena ska aldrig läsa mönstervyns problem. Görs det ändå blir testet rött.

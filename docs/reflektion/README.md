@@ -57,4 +57,6 @@ Jag skulle också införa MediatR, CQRS och AutoMapper. Att göra det i efterhan
 
 Det blev enklare att koda. Jag kunde lägga tiden på planeringen och på att följa koden, i stället för att skriva den.
 
+Det svåraste var att hinna förstå all kod som skrevs, och att veta om AI hade rätt eller fel.
+
 Vad AI gjorde i varje arbetspass står i [`docs/ai-logg.md`](../ai-logg.md).

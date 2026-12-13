@@ -301,6 +301,7 @@ public class HandOverEndpointTests : IAsyncLifetime
         var response = await staff.PostAsJsonAsync($"/api/workplaces/{_world.ShipId}/issues", new
         {
             categoryId,
+            severity = "Medium",
             location,
             description = "Testbeskrivning."
         });

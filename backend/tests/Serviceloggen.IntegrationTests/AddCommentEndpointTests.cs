@@ -292,6 +292,7 @@ public class AddCommentEndpointTests : IAsyncLifetime
         var response = await client.PostAsJsonAsync($"/api/workplaces/{_shipId}/issues", new
         {
             categoryId,
+            severity = "Medium",
             location,
             description = "Testbeskrivning.",
             // Flera tester loggar samma plats, och det här testet handlar inte om dubblettvarningen (US-1.3).

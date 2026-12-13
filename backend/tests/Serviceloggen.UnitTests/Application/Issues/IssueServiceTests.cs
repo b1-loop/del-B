@@ -398,7 +398,7 @@ public class IssueServiceTests
     private static readonly DateTime Now = new(2026, 12, 10, 18, 10, 0, DateTimeKind.Utc);
 
     // Ett komplett anrop, som i första kriteriet i US-1.1.
-    private static readonly LogIssueRequest ValidRequest = new(CabinCategoryId, "Hytt 7312", "Låset går inte att låsa.");
+    private static readonly LogIssueRequest ValidRequest = new(CabinCategoryId, "Hytt 7312", "Låset går inte att låsa.", IssueSeverity.Medium);
 
     // Hjälpmetod: lägger in fartyget med en pågående avgång och terminalen utan.
     private void AddShipAtSeaAndTerminal()
@@ -446,7 +446,7 @@ public class IssueServiceTests
         AddShipAtSeaAndTerminal();
         var omar = new CurrentUser(Id: 8, UserRole.Staff, WorkplaceId: TerminalId);
 
-        await _service.LogIssueAsync(omar, TerminalId, new LogIssueRequest(CabinCategoryId, "Incheckning fil 3", "Skylten är felvänd."), Now);
+        await _service.LogIssueAsync(omar, TerminalId, new LogIssueRequest(CabinCategoryId, "Incheckning fil 3", "Skylten är felvänd.", IssueSeverity.Medium), Now);
 
         var saved = Assert.Single(_issues.Added);
         Assert.Equal(TerminalId, saved.WorkplaceId);
@@ -517,9 +517,9 @@ public class IssueServiceTests
         await Assert.ThrowsAsync<ForbiddenException>(() => _service.LogIssueAsync(sara, ShipId, empty, Now));
     }
 
-    // US-1.1, andra kriteriet: saknas kategori, plats och beskrivning sparas inget, och felet säger alla tre.
+    // US-1.1, andra kriteriet: saknas kategori, plats, beskrivning och svårighetsgrad sparas inget, och felet säger alla fyra.
     [Fact]
-    public async Task LogIssue_EmptyRequest_ThrowsWithAllThreeFieldsAndSavesNothing()
+    public async Task LogIssue_EmptyRequest_ThrowsWithAllFourFieldsAndSavesNothing()
     {
         AddShipAtSeaAndTerminal();
         var ida = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
@@ -528,11 +528,47 @@ public class IssueServiceTests
         var error = await Assert.ThrowsAsync<ValidationException>(() => _service.LogIssueAsync(ida, ShipId, empty, Now));
 
         var fields = error.Errors.Select(failure => failure.PropertyName).ToList();
-        Assert.Equal(new[] { "CategoryId", "Location", "Description" }, fields);
+        Assert.Equal(new[] { "CategoryId", "Location", "Description", "Severity" }, fields);
         Assert.Empty(_issues.Added);
 
         // Så: ingen fråga ställdes om avgången. Valideringen stoppade anropet före det.
         Assert.Empty(_workplaces.OverviewRequests);
+    }
+
+    // US-1.1, första kriteriet: problemet sparas med den svårighetsgrad som användaren valde (S3).
+    // Alla tre nivåerna provas, så att tjänsten inte kan skicka samma nivå varje gång.
+    [Theory]
+    [InlineData(IssueSeverity.Low)]
+    [InlineData(IssueSeverity.Medium)]
+    [InlineData(IssueSeverity.High)]
+    public async Task LogIssue_WithSeverity_SavesTheChosenLevel(IssueSeverity severity)
+    {
+        AddShipAtSeaAndTerminal();
+        var ida = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
+
+        await _service.LogIssueAsync(ida, ShipId, ValidRequest with { Severity = severity }, Now);
+
+        var saved = Assert.Single(_issues.Added);
+        Assert.Equal(severity, saved.Severity);
+    }
+
+    // US-1.1, andra kriteriet: saknas bara svårighetsgraden sparas inget, och felet pekar ut just den.
+    // null är ett anrop utan fältet. 7 är ett tal som inte är någon nivå.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(7)]
+    public async Task LogIssue_MissingOrUnknownSeverity_ThrowsAndSavesNothing(int? value)
+    {
+        AddShipAtSeaAndTerminal();
+        var ida = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
+        var request = ValidRequest with { Severity = (IssueSeverity?)value };
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() => _service.LogIssueAsync(ida, ShipId, request, Now));
+
+        var failure = Assert.Single(error.Errors);
+        Assert.Equal("Severity", failure.PropertyName);
+        Assert.Equal("Välj svårighetsgrad: Låg, Medel eller Hög.", failure.ErrorMessage);
+        Assert.Empty(_issues.Added);
     }
 
     // Ett kategori-id som inte finns ger ett begripligt fel, och inget sparas.
@@ -556,7 +592,7 @@ public class IssueServiceTests
         AddShipAtSeaAndTerminal();
         var ida = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
 
-        await _service.LogIssueAsync(ida, ShipId, new LogIssueRequest(CabinCategoryId, "  Hytt 7312 ", " Låset kärvar.  "), Now);
+        await _service.LogIssueAsync(ida, ShipId, new LogIssueRequest(CabinCategoryId, "  Hytt 7312 ", " Låset kärvar.  ", IssueSeverity.Medium), Now);
 
         var saved = Assert.Single(_issues.Added);
         Assert.Equal("Hytt 7312", saved.Location);
@@ -571,7 +607,7 @@ public class IssueServiceTests
         AddShipAtSeaAndTerminal();
         var ida = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
 
-        await _service.LogIssueAsync(ida, ShipId, new LogIssueRequest(CabinCategoryId, location, "Låset går inte att låsa."), Now);
+        await _service.LogIssueAsync(ida, ShipId, new LogIssueRequest(CabinCategoryId, location, "Låset går inte att låsa.", IssueSeverity.Medium), Now);
 
         return Assert.Single(_issues.Added);
     }
@@ -691,7 +727,7 @@ public class IssueServiceTests
     {
         AddShipAtSeaAndTerminal();
         _issues.AddOpenInCategory(ShipId, CabinCategoryId, OpenCabin7312);
-        var request = new LogIssueRequest(CabinCategoryId, written, "Låset går inte att låsa.");
+        var request = new LogIssueRequest(CabinCategoryId, written, "Låset går inte att låsa.", IssueSeverity.Medium);
 
         var exception = await Assert.ThrowsAsync<DuplicateIssueException>(
             () => _service.LogIssueAsync(IdaOnShip, ShipId, request, Now));

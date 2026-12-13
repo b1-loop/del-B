@@ -236,6 +236,7 @@ public class DuplicateIssueTests : IAsyncLifetime
         var response = await staff.PostAsJsonAsync($"/api/workplaces/{_shipId}/issues", new
         {
             categoryId = await GetCategoryIdAsync(staff, "Hytt"),
+            severity = "Medium",
             location = "Dubbelhytt 9",
             description = ""
         });
@@ -252,6 +253,7 @@ public class DuplicateIssueTests : IAsyncLifetime
         return await client.PostAsJsonAsync($"/api/workplaces/{workplaceId}/issues", new
         {
             categoryId = await GetCategoryIdAsync(client, categoryName),
+            severity = "Medium",
             location,
             description = "Testbeskrivning.",
             confirmDuplicate

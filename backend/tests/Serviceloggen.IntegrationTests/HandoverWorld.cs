@@ -112,6 +112,7 @@ public record HandoverWorld(
         var response = await staff.PostAsJsonAsync($"/api/workplaces/{ShipId}/issues", new
         {
             categoryId,
+            severity = "Medium",
             location,
             description = "Testbeskrivning."
         });

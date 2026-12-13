@@ -96,6 +96,7 @@ public class LogIssueInTerminalTests : IAsyncLifetime
         var response = await terminalStaff.PostAsJsonAsync($"/api/workplaces/{_terminalId}/issues", new
         {
             categoryId = await GetCategoryIdAsync(terminalStaff, "Skyltning"),
+            severity = "Medium",
             location = "Testhall 401",
             description = "Skylten är felvänd."
         });
@@ -123,6 +124,7 @@ public class LogIssueInTerminalTests : IAsyncLifetime
         var response = await shipStaff.PostAsJsonAsync($"/api/workplaces/{_shipId}/issues", new
         {
             categoryId = await GetCategoryIdAsync(shipStaff, "Hytt"),
+            severity = "Medium",
             location = "Testhytt 402",
             description = "Fönstret går inte att stänga."
         });
@@ -159,12 +161,14 @@ public class LogIssueInTerminalTests : IAsyncLifetime
         await terminalStaff.PostAsJsonAsync($"/api/workplaces/{_terminalId}/issues", new
         {
             categoryId = await GetCategoryIdAsync(terminalStaff, "Toalett"),
+            severity = "Medium",
             location = "Testhall 403",
             description = "Handtorken fungerar inte."
         });
         await shipStaff.PostAsJsonAsync($"/api/workplaces/{_shipId}/issues", new
         {
             categoryId = await GetCategoryIdAsync(shipStaff, "Butik"),
+            severity = "Medium",
             location = "Testbutik 404",
             description = "Kassan startar inte."
         });
@@ -191,6 +195,7 @@ public class LogIssueInTerminalTests : IAsyncLifetime
         var response = await terminalStaff.PostAsJsonAsync($"/api/workplaces/{_shipId}/issues", new
         {
             categoryId = await GetCategoryIdAsync(terminalStaff, "Hytt"),
+            severity = "Medium",
             location = "Smyghytt",
             description = "Ska inte sparas."
         });

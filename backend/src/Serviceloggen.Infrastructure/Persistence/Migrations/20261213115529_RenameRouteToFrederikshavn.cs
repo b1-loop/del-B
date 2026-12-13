@@ -20,6 +20,13 @@ namespace Serviceloggen.Infrastructure.Persistence.Migrations
             migrationBuilder.Sql("""
                 UPDATE "Routes" SET "Name" = 'Göteborg–Frederikshavn' WHERE "Name" = 'Göteborg–Kiel';
                 """);
+
+            // En av de påhittade överlämningarna i seed-datan nämnde Kiel i sin kommentar. Villkoret är hela
+            // den texten, ordagrant, så en kommentar som en användare har skrivit själv rörs aldrig.
+            migrationBuilder.Sql("""
+                UPDATE "Handovers" SET "Comment" = 'Tekniker kommer ombord i Frederikshavn för wifi i baren.'
+                WHERE "Comment" = 'Tekniker kommer ombord i Kiel för wifi i baren.';
+                """);
         }
 
         // Down ångrar Up, om migreringen någon gång backas. Då får rutten tillbaka sitt gamla namn.
@@ -28,6 +35,11 @@ namespace Serviceloggen.Infrastructure.Persistence.Migrations
         {
             migrationBuilder.Sql("""
                 UPDATE "Routes" SET "Name" = 'Göteborg–Kiel' WHERE "Name" = 'Göteborg–Frederikshavn';
+                """);
+
+            migrationBuilder.Sql("""
+                UPDATE "Handovers" SET "Comment" = 'Tekniker kommer ombord i Kiel för wifi i baren.'
+                WHERE "Comment" = 'Tekniker kommer ombord i Frederikshavn för wifi i baren.';
                 """);
         }
     }

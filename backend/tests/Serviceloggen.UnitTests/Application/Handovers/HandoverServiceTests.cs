@@ -533,6 +533,13 @@ public class HandoverServiceTests
             return Task.FromResult(_shifts.GetValueOrDefault(shiftId));
         }
 
+        // Skiftet som pågick på arbetsplatsen vid tidpunkten. Överlämningen använder inte frågan,
+        // men kontraktet kräver att metoden finns.
+        public Task<Shift?> GetAtAsync(int workplaceId, DateTime atUtc)
+        {
+            return Task.FromResult(_shifts.Values.FirstOrDefault(shift => shift.WorkplaceId == workplaceId && shift.IsOngoingAt(atUtc)));
+        }
+
         // Det skift på arbetsplatsen som börjar tidigast vid eller efter tidpunkten, som det riktiga repositoryt.
         public Task<int?> GetNextShiftIdAsync(int workplaceId, DateTime fromUtc)
         {

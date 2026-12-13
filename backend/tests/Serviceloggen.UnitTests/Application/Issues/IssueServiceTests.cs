@@ -26,6 +26,7 @@ public class IssueServiceTests
     private readonly FakeIssueRepository _issues = new();
     private readonly FakeWorkplaceRepository _workplaces = new();
     private readonly FakeCategoryRepository _categories = new();
+    private readonly FakeShiftRepository _shifts = new();
     private readonly IssueService _service;
 
     // xUnit skapar en ny instans av testklassen för varje test, så varje test börjar med
@@ -37,7 +38,7 @@ public class IssueServiceTests
         // Den riktiga behörighetsregeln (WorkplaceAccess) används, med en fake bara för databasen under den.
         // Testerna här bevisar därför regeln och att IssueService verkligen frågar den.
         // Validatorn är också den riktiga. Den har inga beroenden och behöver ingen fake.
-        _service = new IssueService(_issues, new WorkplaceAccess(_workplaces), _workplaces, _categories, new LogIssueRequestValidator());
+        _service = new IssueService(_issues, new WorkplaceAccess(_workplaces), _workplaces, _categories, new LogIssueRequestValidator(), _shifts, new CorrectIssueRequestValidator());
     }
 
     // US-1.4 och US-5.2: personal och skiftledare får listan för sin egen arbetsplats.
@@ -1246,18 +1247,314 @@ public class IssueServiceTests
         Assert.Equal(1, _issues.SaveCount);
     }
 
-    // Låtsasversion av ICategoryRepository med en enda kategori, Hytt.
+    // ---- Rätta ett problem (US-1.8, MB-7) ----
+
+    // En andra kategori, så att en rättning kan byta kategori.
+    private const int ShopCategoryId = 2;
+
+    // Idas kollega på fartyget, också personal.
+    private static readonly CurrentUser KollegaOnShip = new(Id: 9, UserRole.Staff, WorkplaceId: ShipId);
+
+    // En rättning som ändrar alla fyra fälten. Version 1 är versionen ett nyloggat problem har.
+    private static readonly CorrectIssueRequest ValidCorrection =
+        new(ShopCategoryId, "Hytt 7321", "Låset går inte att låsa inifrån.", IssueSeverity.High, Version: 1);
+
+    // Hjälpmetod: lägger in skiftet som pågår på fartyget, från fyra timmar före Now till åtta timmar efter.
+    // Problemet från AddOpenIssueOnShip loggades en timme före Now, alltså under det här skiftet.
+    private void AddOngoingShiftOnShip()
+    {
+        _shifts.Add(new Shift(ShipId, shiftLeaderId: Anton.Id, Now.AddHours(-4), Now.AddHours(8)));
+    }
+
+    // Hjälpmetod: kontrollerar att problemet från AddOpenIssueOnShip är orört och att inget sparades.
+    private void AssertUntouched(Issue issue)
+    {
+        Assert.Equal(CabinCategoryId, issue.CategoryId);
+        Assert.Equal("Hytt 7312", issue.Location);
+        Assert.Equal("Låset går inte att låsa.", issue.Description);
+        Assert.Equal(IssueSeverity.Medium, issue.Severity);
+        Assert.DoesNotContain(issue.Events, issueEvent => issueEvent.Type == IssueEventType.Corrected);
+        Assert.Equal(0, _issues.SaveCount);
+    }
+
+    // US-1.8, första kriteriet: Ida rättar sitt eget problem under skiftet det loggades i.
+    // De nya uppgifterna gäller, historiken säger vem, när och vad som stod förut, och ändringen sparas.
+    [Fact]
+    public async Task CorrectIssue_StaffOwnIssueSameShift_CorrectsAndSavesWithHistory()
+    {
+        var issue = AddOpenIssueOnShip();
+        AddOngoingShiftOnShip();
+
+        await _service.CorrectIssueAsync(IdaOnShip, OpenShipIssueId, ValidCorrection, Now);
+
+        Assert.Equal(ShopCategoryId, issue.CategoryId);
+        Assert.Equal("Hytt 7321", issue.Location);
+        Assert.Equal("Låset går inte att låsa inifrån.", issue.Description);
+        Assert.Equal(IssueSeverity.High, issue.Severity);
+
+        var correction = issue.Events.Last();
+        Assert.Equal(IssueEventType.Corrected, correction.Type);
+        Assert.Equal(IdaOnShip.Id, correction.UserId);
+        Assert.Equal(Now, correction.At);
+        Assert.Equal(CabinCategoryId, correction.PreviousCategoryId);
+        Assert.Equal("Hytt 7312", correction.PreviousLocation);
+        Assert.Equal("Låset går inte att låsa.", correction.PreviousDescription);
+        Assert.Equal(IssueSeverity.Medium, correction.PreviousSeverity);
+        Assert.Equal(1, _issues.SaveCount);
+
+        // Frågan om skiftet gällde problemets arbetsplats och tiden då det loggades.
+        Assert.Equal((ShipId, Now.AddHours(-1)), Assert.Single(_shifts.Requests));
+    }
+
+    // MB-7, första punkten: en kollega på samma arbetsplats, under samma skift, får inte rätta Idas problem.
+    [Fact]
+    public async Task CorrectIssue_StaffColleaguesIssue_ThrowsForbiddenAndChangesNothing()
+    {
+        var issue = AddOpenIssueOnShip();
+        AddOngoingShiftOnShip();
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.CorrectIssueAsync(KollegaOnShip, OpenShipIssueId, ValidCorrection, Now));
+
+        AssertUntouched(issue);
+    }
+
+    // MB-7, andra punkten: Ida får inte rätta sitt eget problem när skiftet det loggades under är slut.
+    // Ett nytt skift pågår, men det är inte samma skift.
+    [Fact]
+    public async Task CorrectIssue_StaffOwnIssueAfterShiftEnded_ThrowsForbiddenAndChangesNothing()
+    {
+        var issue = AddOpenIssueOnShip();
+        AddOngoingShiftOnShip();
+        _shifts.Add(new Shift(ShipId, shiftLeaderId: 11, Now.AddHours(8), Now.AddHours(20)));
+        var duringNextShift = Now.AddHours(9);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.CorrectIssueAsync(IdaOnShip, OpenShipIssueId, ValidCorrection, duringNextShift));
+
+        AssertUntouched(issue);
+    }
+
+    // Gränsen: i samma ögonblick som skiftet slutar pågår det inte längre (samma regel som Shift.IsOngoingAt).
+    [Fact]
+    public async Task CorrectIssue_StaffOwnIssueExactlyWhenShiftEnds_ThrowsForbidden()
+    {
+        var issue = AddOpenIssueOnShip();
+        AddOngoingShiftOnShip();
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.CorrectIssueAsync(IdaOnShip, OpenShipIssueId, ValidCorrection, Now.AddHours(8)));
+
+        AssertUntouched(issue);
+    }
+
+    // Och en minut innan skiftet slutar går det fortfarande.
+    [Fact]
+    public async Task CorrectIssue_StaffOwnIssueOneMinuteBeforeShiftEnds_Corrects()
+    {
+        var issue = AddOpenIssueOnShip();
+        AddOngoingShiftOnShip();
+
+        await _service.CorrectIssueAsync(IdaOnShip, OpenShipIssueId, ValidCorrection, Now.AddHours(8).AddMinutes(-1));
+
+        Assert.Equal("Hytt 7321", issue.Location);
+        Assert.Equal(1, _issues.SaveCount);
+    }
+
+    // UC-9: ett problem som loggades när inget skift pågick kan bara rättas av skiftledaren.
+    [Fact]
+    public async Task CorrectIssue_StaffOwnIssueLoggedOutsideAnyShift_ThrowsForbidden()
+    {
+        var issue = AddOpenIssueOnShip();
+        // Skiftet börjar först efter att problemet loggades (en timme före Now).
+        _shifts.Add(new Shift(ShipId, shiftLeaderId: Anton.Id, Now.AddMinutes(-30), Now.AddHours(8)));
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.CorrectIssueAsync(IdaOnShip, OpenShipIssueId, ValidCorrection, Now));
+
+        AssertUntouched(issue);
+    }
+
+    // Ett skift på en annan arbetsplats räknas inte. Här pågår bara terminalens skift.
+    [Fact]
+    public async Task CorrectIssue_StaffOwnIssueOnlyOtherWorkplaceHasShift_ThrowsForbidden()
+    {
+        var issue = AddOpenIssueOnShip();
+        _shifts.Add(new Shift(TerminalId, shiftLeaderId: 21, Now.AddHours(-4), Now.AddHours(8)));
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.CorrectIssueAsync(IdaOnShip, OpenShipIssueId, ValidCorrection, Now));
+
+        AssertUntouched(issue);
+    }
+
+    // US-1.8, andra kriteriet: skiftledaren rättar ett problem som någon annan loggade, och inget skift behöver pågå.
+    // Frågan om skiftet ställs aldrig för skiftledaren.
+    [Fact]
+    public async Task CorrectIssue_ShiftLeaderOthersIssueNoShift_CorrectsWithoutAskingAboutShifts()
+    {
+        var issue = AddOpenIssueOnShip();
+
+        await _service.CorrectIssueAsync(Anton, OpenShipIssueId, ValidCorrection, Now.AddDays(3));
+
+        Assert.Equal("Hytt 7321", issue.Location);
+        Assert.Equal(Anton.Id, issue.Events.Last().UserId);
+        Assert.Equal(1, _issues.SaveCount);
+        Assert.Empty(_shifts.Requests);
+    }
+
+    // MB-7, fjärde punkten: annan arbetsplats, ruttansvarig och admin nekas, också med ett i övrigt korrekt anrop.
+    [Theory]
+    [InlineData(UserRole.Staff, TerminalId)]
+    [InlineData(UserRole.ShiftLeader, TerminalId)]
+    [InlineData(UserRole.RouteManager, null)]
+    [InlineData(UserRole.Admin, null)]
+    public async Task CorrectIssue_OtherWorkplaceOrRole_ThrowsForbiddenAndChangesNothing(UserRole role, int? workplaceId)
+    {
+        var issue = AddOpenIssueOnShip();
+        AddOngoingShiftOnShip();
+        // Användaren har samma id som den som loggade problemet, så det är rollen och arbetsplatsen som avgör.
+        var user = new CurrentUser(Id: 7, role, workplaceId);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.CorrectIssueAsync(user, OpenShipIssueId, ValidCorrection, Now));
+
+        AssertUntouched(issue);
+        Assert.Empty(_shifts.Requests);
+    }
+
+    // Ett problem som inte finns ger samma nej som ett problem man inte får rätta (MB-3).
+    [Fact]
+    public async Task CorrectIssue_IssueThatDoesNotExist_ThrowsForbidden()
+    {
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.CorrectIssueAsync(Anton, issueId: 999, ValidCorrection, Now));
+
+        Assert.Equal(0, _issues.SaveCount);
+    }
+
+    // Den som nekas får 403 också när anropet är tomt. Behörigheten prövas före innehållet.
+    [Fact]
+    public async Task CorrectIssue_ColleagueWithEmptyRequest_ThrowsForbiddenNotValidation()
+    {
+        AddOpenIssueOnShip();
+        AddOngoingShiftOnShip();
+        var empty = new CorrectIssueRequest(null, null, null, null, null);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.CorrectIssueAsync(KollegaOnShip, OpenShipIssueId, empty, Now));
+    }
+
+    // MB-7, tredje punkten: ett stängt problem kan inte rättas, inte heller av skiftledaren.
+    // Anropet har rätt version (2 efter stängningen), så det är regeln om stängda problem som säger nej.
+    [Fact]
+    public async Task CorrectIssue_ClosedIssueByShiftLeader_ThrowsDomainExceptionAndChangesNothing()
+    {
+        var issue = AddOpenIssueOnShip();
+        issue.Close(Anton.Id, IssueStatus.Resolved, "Bytte låscylinder.", Now.AddMinutes(-10));
+
+        await Assert.ThrowsAsync<DomainException>(() => _service.CorrectIssueAsync(Anton, OpenShipIssueId, ValidCorrection with { Version = 2 }, Now));
+
+        AssertUntouched(issue);
+        Assert.Equal(IssueStatus.Resolved, issue.Status);
+    }
+
+    // US-1.8, fjärde kriteriet: töms alla fyra fälten får användaren veta vilka som saknas, och inget sparas.
+    [Fact]
+    public async Task CorrectIssue_AllFieldsEmptied_ThrowsValidationForAllFourFields()
+    {
+        var issue = AddOpenIssueOnShip();
+        AddOngoingShiftOnShip();
+        var emptied = new CorrectIssueRequest(null, "  ", "", null, Version: 1);
+
+        var exception = await Assert.ThrowsAsync<ValidationException>(() => _service.CorrectIssueAsync(IdaOnShip, OpenShipIssueId, emptied, Now));
+
+        var fields = exception.Errors.Select(error => error.PropertyName).OrderBy(name => name).ToList();
+        Assert.Equal(new[] { "CategoryId", "Description", "Location", "Severity" }, fields);
+        AssertUntouched(issue);
+    }
+
+    // En kategori som inte finns i listan nekas, och inget sparas.
+    [Fact]
+    public async Task CorrectIssue_CategoryThatDoesNotExist_ThrowsDomainExceptionAndChangesNothing()
+    {
+        var issue = AddOpenIssueOnShip();
+        AddOngoingShiftOnShip();
+
+        await Assert.ThrowsAsync<DomainException>(() => _service.CorrectIssueAsync(IdaOnShip, OpenShipIssueId, ValidCorrection with { CategoryId = 999 }, Now));
+
+        AssertUntouched(issue);
+    }
+
+    // UC-9, flöde 4c: någon annan har ändrat problemet under tiden. Versionen stämmer inte, och rättningen nekas med 409.
+    [Fact]
+    public async Task CorrectIssue_StaleVersion_ThrowsConflictAndChangesNothing()
+    {
+        var issue = AddOpenIssueOnShip();
+        AddOngoingShiftOnShip();
+        // Anton kommenterar. Problemet får version 2, men Idas anrop har fortfarande version 1.
+        issue.AddComment(Anton.Id, "Tekniker kallad.", Now.AddMinutes(-5));
+
+        await Assert.ThrowsAsync<ConflictException>(() => _service.CorrectIssueAsync(IdaOnShip, OpenShipIssueId, ValidCorrection, Now));
+
+        AssertUntouched(issue);
+    }
+
+    // Saknas versionen går det inte att veta vilken bild användaren hade, och då sparas inget.
+    [Fact]
+    public async Task CorrectIssue_MissingVersion_ThrowsDomainExceptionAndChangesNothing()
+    {
+        var issue = AddOpenIssueOnShip();
+        AddOngoingShiftOnShip();
+
+        await Assert.ThrowsAsync<DomainException>(() => _service.CorrectIssueAsync(IdaOnShip, OpenShipIssueId, ValidCorrection with { Version = null }, Now));
+
+        AssertUntouched(issue);
+    }
+
+    // UC-9, flöde 4a: sparar användaren utan att ha ändrat något sparas inget och historiken får ingen rad.
+    [Fact]
+    public async Task CorrectIssue_NothingChanged_SavesNothingAndAddsNoEvent()
+    {
+        var issue = AddOpenIssueOnShip();
+        AddOngoingShiftOnShip();
+        var same = new CorrectIssueRequest(CabinCategoryId, "Hytt 7312", "Låset går inte att låsa.", IssueSeverity.Medium, Version: 1);
+
+        await _service.CorrectIssueAsync(IdaOnShip, OpenShipIssueId, same, Now);
+
+        AssertUntouched(issue);
+        Assert.Equal(1, issue.Version);
+    }
+
+    // Låtsasversion av IShiftRepository. Den håller skiften i en lista och skriver upp varje fråga.
+    private class FakeShiftRepository : IShiftRepository
+    {
+        private readonly List<Shift> _shifts = new();
+
+        // Varje fråga om skiftet vid en tidpunkt, så att ett test kan visa vad som frågades efter, eller att ingen fråga ställdes.
+        public List<(int WorkplaceId, DateTime AtUtc)> Requests { get; } = new();
+
+        public void Add(Shift shift) => _shifts.Add(shift);
+
+        // Samma regel som det riktiga repositoryt: skiftet på arbetsplatsen som pågick vid tidpunkten.
+        public Task<Shift?> GetAtAsync(int workplaceId, DateTime atUtc)
+        {
+            Requests.Add((workplaceId, atUtc));
+            return Task.FromResult(_shifts.FirstOrDefault(shift => shift.WorkplaceId == workplaceId && shift.IsOngoingAt(atUtc)));
+        }
+
+        // De andra metoderna i kontraktet används inte av IssueService. Anropas de ändå ska testet falla.
+        public Task<Serviceloggen.Application.Shifts.OngoingShift?> GetOngoingForLeaderAsync(int shiftLeaderId, DateTime utcNow) => throw new NotSupportedException();
+
+        public Task<Shift?> GetByIdAsync(int shiftId) => throw new NotSupportedException();
+
+        public Task<int?> GetNextShiftIdAsync(int workplaceId, DateTime fromUtc) => throw new NotSupportedException();
+    }
+
+    // Låtsasversion av ICategoryRepository med två kategorier, Hytt och Butik.
     private class FakeCategoryRepository : ICategoryRepository
     {
         public Task<IReadOnlyList<CategoryItem>> GetAllAsync()
         {
-            IReadOnlyList<CategoryItem> list = new List<CategoryItem> { new(CabinCategoryId, "Hytt") };
+            IReadOnlyList<CategoryItem> list = new List<CategoryItem> { new(CabinCategoryId, "Hytt"), new(ShopCategoryId, "Butik") };
             return Task.FromResult(list);
         }
 
         public Task<bool> ExistsAsync(int categoryId)
         {
-            return Task.FromResult(categoryId == CabinCategoryId);
+            return Task.FromResult(categoryId is CabinCategoryId or ShopCategoryId);
         }
     }
 

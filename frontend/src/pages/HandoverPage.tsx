@@ -15,6 +15,7 @@ import type { OpenIssue } from '../api/workplaces.ts'
 import { useAuth } from '../auth/AuthContext.ts'
 import { ErrorMessage } from '../components/ErrorMessage.tsx'
 import { Loading } from '../components/Loading.tsx'
+import { SeverityPill } from '../components/SeverityPill.tsx'
 import { formatTime, formatWhen } from '../utils/time.ts'
 
 // Samma tre lägen som i de andra vyerna: laddar, fel eller klar. Innehållet finns bara i läget "ready".
@@ -167,7 +168,8 @@ function HandoverIssues({ handover }: { handover: HandoverDetails }) {
         <li key={issue.id}>
           <Link to={`/problem/${issue.id}`}>
             {issue.location} – {issue.categoryName}
-          </Link>
+          </Link>{' '}
+          <SeverityPill severity={issue.severity} />
           {issue.isRecurring && ' ↻'}
           {/* Problemet var öppet vid överlämningen men har stängts sedan dess. */}
           {issue.status !== 'Open' && ' (stängt sedan dess)'}
@@ -331,7 +333,7 @@ function HandOverForm({
           <ul className="handover-list">
             {issues.map((issue) => (
               <li key={issue.id}>
-                {issue.location} – {issue.categoryName}
+                {issue.location} – {issue.categoryName} <SeverityPill severity={issue.severity} />
                 {issue.isRecurring && ' ↻'}
               </li>
             ))}

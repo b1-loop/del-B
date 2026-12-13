@@ -15,6 +15,7 @@
   --accent-fg: #ffffff; /* text på accentfärgen */
   --buoy: #e8a317; /* markering vid tangentbordsfokus */
   --red: #c0392b; /* status Öppen, och felmeddelanden */
+  --red-fg: #ffffff; /* text på röd bakgrund, t.ex. märket Hög */
   --amber: #b7791f; /* status Kan inte åtgärdas ombord */
   --green: #2f855a; /* status Åtgärdad */
 
@@ -37,6 +38,7 @@
     --accent-fg: #06222a;
     --buoy: #f0b43c;
     --red: #ef6a5a;
+    --red-fg: #2b0a06; /* i mörkt läge är det röda ljusare, så texten på det är mörk */
     --amber: #e0a43a;
     --green: #5cc08a;
     /* Talar om för webbläsaren att även rullningslister och inbyggda fält ska vara mörka. */
@@ -432,6 +434,20 @@ a.card:focus-visible {
 
 .pill.status-CannotBeResolvedOnBoard {
   color: var(--amber);
+}
+
+/* Svårighetsgraden (S3). Låg och Medel är dämpade märken med bara en kant.
+   Hög är fylld med rött, så att den syns först i en lista (S8). Textfärgen är --red-fg, som går att läsa i båda lägena.
+   Komponenten SeverityPill lägger dessutom en pil framför ordet Hög, så att nivån inte bara skiljs med färg. */
+.pill.severity-Low,
+.pill.severity-Medium {
+  color: var(--muted);
+}
+
+.pill.severity-High {
+  background: var(--red);
+  border-color: var(--red);
+  color: var(--red-fg);
 }
 
 /* Problemets beskrivning. "overflow-wrap" bryter ett mycket långt ord i stället för att

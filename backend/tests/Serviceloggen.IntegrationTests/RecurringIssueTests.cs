@@ -301,7 +301,7 @@ public class RecurringIssueTests : IAsyncLifetime
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var categoryId = await db.Categories.Where(category => category.Name == categoryName).Select(category => category.Id).SingleAsync();
 
-        var issue = new Issue(workplaceId, departureId: null, categoryId, _staffId, location, "Tidigare problem.", createdAt);
+        var issue = new Issue(workplaceId, departureId: null, categoryId, _staffId, location, "Tidigare problem.", severity: IssueSeverity.Medium, createdAt);
         if (close)
         {
             // "??" betyder "om värdet till vänster saknas, ta det till höger".

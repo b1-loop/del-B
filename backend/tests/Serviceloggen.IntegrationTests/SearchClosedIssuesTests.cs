@@ -88,7 +88,7 @@ public class SearchClosedIssuesTests : IAsyncLifetime
         // Hjälpfunktion: ett problem som loggades av personalen och stängdes av skiftledaren en timme senare.
         Issue Closed(int workplaceId, string category, string location, DateTime closedAt, IssueStatus status, string comment)
         {
-            var issue = new Issue(workplaceId, departureId: null, categories[category], staff.Id, location, "Testbeskrivning.", closedAt.AddHours(-1));
+            var issue = new Issue(workplaceId, departureId: null, categories[category], staff.Id, location, "Testbeskrivning.", severity: IssueSeverity.Medium, closedAt.AddHours(-1));
             issue.Close(shiftLeader.Id, status, comment, closedAt);
             return issue;
         }
@@ -104,7 +104,7 @@ public class SearchClosedIssuesTests : IAsyncLifetime
             Closed(ship.Id, "Skyltning", "Arkivskylt 500 kr", now.AddDays(-5), IssueStatus.Resolved, "Skylten byttes."),
             Closed(ship.Id, "Övrigt", "Arkivtrappa Östra", now.AddDays(-6), IssueStatus.Resolved, "Halkskydd lades på."),
             // Samma hytt, men fortfarande öppet. Det hör inte till arkivet.
-            new Issue(ship.Id, departureId: null, categories["Hytt"], staff.Id, "Arkivhytt 7312", "Fortfarande öppet.", now.AddHours(-2)),
+            new Issue(ship.Id, departureId: null, categories["Hytt"], staff.Id, "Arkivhytt 7312", "Fortfarande öppet.", severity: IssueSeverity.Medium, now.AddHours(-2)),
             // Samma hytt på grannfartyget. Den ska aldrig synas i sökningar på M/S Testarkiv.
             Closed(neighbour.Id, "Hytt", "Arkivhytt 7312", now.AddDays(-5), IssueStatus.Resolved, "Grannens lagning."));
 

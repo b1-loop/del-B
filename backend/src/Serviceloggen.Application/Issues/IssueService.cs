@@ -77,7 +77,7 @@ public class IssueService
             categoryId,
             createdById: user.Id,
             request.Location!,
-            request.Description!,
+            request.Description!, severity: IssueSeverity.Medium,
             utcNow);
 
         // 6. Är samma problem redan öppet? Då sparas ingenting, och användaren får se det befintliga (US-1.3).

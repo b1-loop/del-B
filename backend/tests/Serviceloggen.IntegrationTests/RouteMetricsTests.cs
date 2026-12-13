@@ -102,7 +102,7 @@ public class RouteMetricsTests : IAsyncLifetime
         // Hjälpfunktion: ett problem som loggades vid en bestämd tidpunkt i UTC. Varje problem får en egen plats.
         Issue Logged(int workplaceId, DateTime at, bool recurring = false)
         {
-            var issue = new Issue(workplaceId, departureId: null, categoryId, staff.Id, $"Mätplats {++number}", "Testbeskrivning.", at);
+            var issue = new Issue(workplaceId, departureId: null, categoryId, staff.Id, $"Mätplats {++number}", "Testbeskrivning.", severity: IssueSeverity.Medium, at);
             if (recurring)
             {
                 issue.MarkAsRecurring();

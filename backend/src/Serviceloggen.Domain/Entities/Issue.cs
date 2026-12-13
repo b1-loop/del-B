@@ -35,6 +35,10 @@ public class Issue
     // En kort beskrivning av vad som är fel.
     public string Description { get; private set; }
 
+    // Hur allvarligt problemet är: Låg, Medel eller Hög (S3). Den som loggar måste välja,
+    // och problem med Hög visas överst i listan (US-1.4, S8).
+    public IssueSeverity Severity { get; private set; }
+
     // Läget just nu. Ett nytt problem är alltid öppet.
     public IssueStatus Status { get; private set; }
 
@@ -84,11 +88,21 @@ public class Issue
         int createdById,
         string location,
         string description,
+        IssueSeverity severity,
         DateTime createdAt)
     {
         // Platsen och beskrivningen kontrolleras och rensas på mellanslag i kanterna.
         Location = RequireText(location, "Plats", MaxLocationLength);
         Description = RequireText(description, "Beskrivning", MaxDescriptionLength);
+
+        // Svårighetsgraden måste vara en av de tre nivåerna. Enum.IsDefined svarar nej på 0,
+        // som är vad som kommer in när ingen nivå har valts, och på tal som 7 som inte är någon nivå.
+        if (!Enum.IsDefined(severity))
+        {
+            throw new DomainException("Svårighetsgrad måste anges: Låg, Medel eller Hög.");
+        }
+
+        Severity = severity;
 
         // Tiden måste vara i UTC, så att lokal tid aldrig sparas av misstag.
         if (createdAt.Kind != DateTimeKind.Utc)

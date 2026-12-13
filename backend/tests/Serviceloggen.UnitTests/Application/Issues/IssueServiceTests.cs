@@ -922,7 +922,7 @@ public class IssueServiceTests
     // Hjälpmetod: lägger in ett öppet problem på fartyget, loggat en timme före Now, och lämnar tillbaka det.
     private Issue AddOpenIssueOnShip()
     {
-        var issue = new Issue(ShipId, departureId: null, CabinCategoryId, createdById: 7, "Hytt 7312", "Låset går inte att låsa.", Now.AddHours(-1));
+        var issue = new Issue(ShipId, departureId: null, CabinCategoryId, createdById: 7, "Hytt 7312", "Låset går inte att låsa.", severity: IssueSeverity.Medium, Now.AddHours(-1));
         _issues.AddExisting(OpenShipIssueId, issue);
         return issue;
     }

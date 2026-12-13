@@ -223,7 +223,7 @@ public class DatabaseSeeder
         // Varje problem på fartyget kopplas till avgången som gällde när det loggades (US-1.7).
         var earlierLockLoggedAt = utcNow.AddHours(-33);
         var earlierLock = new Issue(ship.Id, await FindDepartureIdAsync(ship.Id, earlierLockLoggedAt), categoryIds["Hytt"], ida,
-            "Hytt 7312", "Låset på hyttdörren kärvar.", earlierLockLoggedAt);
+            "Hytt 7312", "Låset på hyttdörren kärvar.", severity: IssueSeverity.Medium, earlierLockLoggedAt);
         earlierLock.Close(anton, IssueStatus.Resolved, "Låset smordes och fungerade vid kontroll.", utcNow.AddHours(-31));
 
         // Fartyget: samma hytt och kategori igen, alltså ett återkommande problem (KF-6).
@@ -231,7 +231,7 @@ public class DatabaseSeeder
         // Det har också en kommentar i historiken (US-1.5).
         var lockLoggedAt = utcNow.AddHours(-5);
         var brokenLock = new Issue(ship.Id, await FindDepartureIdAsync(ship.Id, lockLoggedAt), categoryIds["Hytt"], ida,
-            "Hytt 7312", "Låset på hyttdörren går inte att låsa inifrån.", lockLoggedAt);
+            "Hytt 7312", "Låset på hyttdörren går inte att låsa inifrån.", severity: IssueSeverity.Medium, lockLoggedAt);
         brokenLock.MarkAsRecurring();
         brokenLock.AddComment(anton, "Tekniker kallad. Gästen har fått byta hytt.", utcNow.AddHours(-4));
 
@@ -239,17 +239,17 @@ public class DatabaseSeeder
         // och loggades på en tidigare avgång, så det "följer med" (US-1.4, andra kriteriet).
         var cardLoggedAt = utcNow.AddHours(-26);
         var cardTerminal = new Issue(ship.Id, await FindDepartureIdAsync(ship.Id, cardLoggedAt), categoryIds["Butik"], ida,
-            "Butik däck 7", "Kortterminalen i kassa 2 startar om mitt i köp.", cardLoggedAt);
+            "Butik däck 7", "Kortterminalen i kassa 2 startar om mitt i köp.", severity: IssueSeverity.Medium, cardLoggedAt);
 
         var coffeeLoggedAt = utcNow.AddHours(-2);
         var coffeeMachine = new Issue(ship.Id, await FindDepartureIdAsync(ship.Id, coffeeLoggedAt), categoryIds["Restaurang"], anton,
-            "Café däck 8", "Kaffemaskinen läcker vatten på golvet.", coffeeLoggedAt);
+            "Café däck 8", "Kaffemaskinen läcker vatten på golvet.", severity: IssueSeverity.Medium, coffeeLoggedAt);
 
         // Fartyget: ett stängt problem. Det ska inte synas bland de öppna, men finnas kvar (KF-4).
         // Anton är skiftledare, och bara skiftledare får stänga (US-1.6).
         var wifiLoggedAt = utcNow.AddHours(-30);
         var loungeWifi = new Issue(ship.Id, await FindDepartureIdAsync(ship.Id, wifiLoggedAt), categoryIds["Wifi"], ida,
-            "Lounge däck 9", "Det går inte att ansluta till wifi-nätet.", wifiLoggedAt);
+            "Lounge däck 9", "Det går inte att ansluta till wifi-nätet.", severity: IssueSeverity.Medium, wifiLoggedAt);
         loungeWifi.Close(anton, IssueStatus.Resolved, "Routern startades om. Nätet fungerar igen.", utcNow.AddHours(-28));
 
         // Fartyget: ett problem i hytt 7312 som stängdes för elva månader sedan. Det finns för arkivet (US-3.3, KF-4):
@@ -258,15 +258,15 @@ public class DatabaseSeeder
         // Testdatan har inga avgångar så långt tillbaka, så problemet sparas utan avgång.
         var oldLockLoggedAt = utcNow.AddMonths(-11).AddHours(-3);
         var oldLock = new Issue(ship.Id, departureId: null, categoryIds["Hytt"], ida,
-            "Hytt 7312", "Hyttdörren går inte att låsa.", oldLockLoggedAt);
+            "Hytt 7312", "Hyttdörren går inte att låsa.", severity: IssueSeverity.Medium, oldLockLoggedAt);
         oldLock.Close(anton, IssueStatus.CannotBeResolvedOnBoard, "Låscylindern är sliten. Ny beställd, byts vid nästa varvsbesök.", utcNow.AddMonths(-11));
 
         // Terminalen: två öppna problem. De har ingen avgång (US-1.7),
         // och besättningen på fartyget ska inte se dem (US-5.2).
         var wrongSign = new Issue(terminal.Id, departureId: null, categoryIds["Skyltning"], omar,
-            "Incheckning fil 3", "Skylten visar fel avgångstid.", utcNow.AddHours(-4));
+            "Incheckning fil 3", "Skylten visar fel avgångstid.", severity: IssueSeverity.Medium, utcNow.AddHours(-4));
         var handDryer = new Issue(terminal.Id, departureId: null, categoryIds["Toalett"], omar,
-            "Vänthall plan 1", "Handtorken fungerar inte.", utcNow.AddHours(-20));
+            "Vänthall plan 1", "Handtorken fungerar inte.", severity: IssueSeverity.Medium, utcNow.AddHours(-20));
 
         // Historiken (händelserna) sparas automatiskt tillsammans med varje problem.
         _db.Issues.AddRange(earlierLock, brokenLock, cardTerminal, coffeeMachine, loungeWifi, oldLock, wrongSign, handDryer);
@@ -284,7 +284,7 @@ public class DatabaseSeeder
             string closingComment, int daysAgo, bool recurring = false)
         {
             var loggedAt = utcNow.AddDays(-daysAgo);
-            var issue = new Issue(workplace.Id, departureId: null, categoryIds[category], reportedBy, location, description, loggedAt);
+            var issue = new Issue(workplace.Id, departureId: null, categoryIds[category], reportedBy, location, description, severity: IssueSeverity.Medium, loggedAt);
             if (recurring)
             {
                 issue.MarkAsRecurring();

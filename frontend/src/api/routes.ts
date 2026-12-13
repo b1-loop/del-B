@@ -15,13 +15,19 @@ export type CategoryCount = {
   count: number
 }
 
-// En rad i "Mest återkommande": en plats i en kategori på en arbetsplats, och hur många gånger den har loggats.
+// En rad i en arbetsplats lista: en plats i en kategori, och hur många gånger den har loggats under perioden.
 export type RecurringLocation = {
   location: string
   categoryName: string
+  count: number
+}
+
+// En arbetsplats med sina vanligaste återkommande problem, flest först och högst fem (S4).
+// Listan är tom när arbetsplatsen inte har några återkommande problem under perioden.
+export type WorkplaceRecurring = {
   workplaceId: number
   workplaceName: string
-  count: number
+  locations: RecurringLocation[]
 }
 
 // Svaret från GET /api/routes/{id}/patterns.
@@ -34,8 +40,8 @@ export type RoutePatterns = {
   totalIssues: number
   // Flest först. Kategorier utan problem är inte med.
   perCategory: CategoryCount[]
-  // Platser som har loggats minst två gånger, flest först, högst fem.
-  mostRecurring: RecurringLocation[]
+  // En lista per arbetsplats på rutten, fartyg före terminaler. Är filtret satt till en arbetsplats finns bara den.
+  recurringPerWorkplace: WorkplaceRecurring[]
 }
 
 // Hämtar mönstren för en rutt.

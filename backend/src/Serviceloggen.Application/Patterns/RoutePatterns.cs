@@ -12,8 +12,14 @@ public record RoutePatterns(
     int TotalIssues,
     // Antal problem per kategori, flest först. Kategorier utan problem under perioden är inte med.
     IReadOnlyList<CategoryCount> PerCategory,
-    // Platserna som har loggats flest gånger under perioden, flest först. Bara platser som har loggats minst två gånger.
-    IReadOnlyList<RecurringLocation> MostRecurring);
+    // De vanligaste återkommande problemen, med en egen lista för varje arbetsplats (S4).
+    // En lagning beställs för ett visst fartyg, så en gemensam lista för rutten hade visat att något återkommer men inte var.
+    // Alla ruttens arbetsplatser är med, också de som inte har några återkommande problem. De har en tom lista.
+    // Är filtret satt till en arbetsplats är bara den med. Ordningen är densamma som i Workplaces: fartyg före terminaler.
+    IReadOnlyList<WorkplaceRecurring> RecurringPerWorkplace);
+
+// En arbetsplats med sina vanligaste återkommande problem under perioden, flest först och högst fem (S4).
+public record WorkplaceRecurring(int WorkplaceId, string WorkplaceName, IReadOnlyList<RecurringLocation> Locations);
 
 // En arbetsplats på rutten: det filtret behöver för att visa ett namn och skicka tillbaka ett id.
 public record RouteWorkplace(int Id, string Name);
@@ -21,13 +27,12 @@ public record RouteWorkplace(int Id, string Name);
 // En stapel i "Per kategori": kategorins namn och hur många problem som loggades i den.
 public record CategoryCount(string CategoryName, int Count);
 
-// En rad i "Mest återkommande": en plats i en kategori på en arbetsplats, och hur många gånger den har loggats.
+// En rad i en arbetsplats lista: en plats i en kategori, och hur många gånger den har loggats.
+// Arbetsplatsen står inte här. Raden ligger i sin arbetsplats lista, så samma hyttnummer på två fartyg
+// blir två rader i två olika listor.
 public record RecurringLocation(
     // Platsen så som den skrevs senast, t.ex. "Hytt 7312".
     string Location,
     string CategoryName,
-    // Arbetsplatsen som platsen finns på. Samma hyttnummer på två fartyg är två olika platser.
-    int WorkplaceId,
-    string WorkplaceName,
     // Antalet problem på platsen under perioden.
     int Count);

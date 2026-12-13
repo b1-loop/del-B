@@ -63,10 +63,19 @@ public class PatternServiceTests
         Assert.Equal(5, patterns.TotalIssues);
     }
 
-    // US-3.2, första kriteriet: de mest återkommande platserna, flest först. En plats som bara har loggats en gång är inte med.
-    [Fact]
-    public async Task GetRoutePatterns_ListsLocationsLoggedAtLeastTwice_MostFirst()
+    // Hjälpmetod: listan för en arbetsplats ur svaret. Single kastar om arbetsplatsen saknas eller finns två gånger.
+    private static IReadOnlyList<RecurringLocation> RecurringAt(RoutePatterns patterns, int workplaceId)
     {
+        return patterns.RecurringPerWorkplace.Single(workplace => workplace.WorkplaceId == workplaceId).Locations;
+    }
+
+    // US-3.2, första och tredje kriteriet: varje arbetsplats har en egen lista, flest först, med antal.
+    // Fartyget och terminalen blandas inte. En plats som bara har loggats en gång är inte med.
+    [Fact]
+    public async Task GetRoutePatterns_GivesEachWorkplaceItsOwnList_MostFirst()
+    {
+        AddOnShip("Hytt", "Hytt 5120");
+        AddOnShip("Hytt", "Hytt 5120");
         AddOnShip("Hytt", "Hytt 7312");
         AddOnShip("Hytt", "Hytt 7312");
         AddOnShip("Hytt", "Hytt 7312");
@@ -76,13 +85,34 @@ public class PatternServiceTests
 
         var patterns = await _service.GetRoutePatternsAsync(Sara, RouteId, workplaceId: null, From);
 
-        Assert.Equal(
-            new[]
-            {
-                new RecurringLocation("Hytt 7312", "Hytt", ShipId, "M/S Nordvåg", 3),
-                new RecurringLocation("Gate B", "Skyltning", TerminalId, "Terminal Göteborg", 2),
-            },
-            patterns.MostRecurring);
+        // Så: en lista per arbetsplats, i ruttens ordning, med arbetsplatsens namn.
+        Assert.Equal(new[] { (ShipId, "M/S Nordvåg"), (TerminalId, "Terminal Göteborg") },
+            patterns.RecurringPerWorkplace.Select(workplace => (workplace.WorkplaceId, workplace.WorkplaceName)));
+
+        Assert.Equal(new[] { new RecurringLocation("Hytt 7312", "Hytt", 3), new RecurringLocation("Hytt 5120", "Hytt", 2) }, RecurringAt(patterns, ShipId));
+        Assert.Equal(new[] { new RecurringLocation("Gate B", "Skyltning", 2) }, RecurringAt(patterns, TerminalId));
+    }
+
+    // Skälet till rättningen (S4): ett fartyg med många återkommande problem får inte tränga undan ett annat.
+    // Fartyget har sex platser som alla har loggats oftare än terminalens enda. Med en gemensam topp fem
+    // hade terminalens problem inte synts alls. Nu står det kvar i terminalens lista.
+    [Fact]
+    public async Task GetRoutePatterns_BusyShip_DoesNotPushTheTerminalOutOfItsOwnList()
+    {
+        for (var number = 1; number <= 6; number++)
+        {
+            AddOnShip("Hytt", $"Hytt {number}");
+            AddOnShip("Hytt", $"Hytt {number}");
+            AddOnShip("Hytt", $"Hytt {number}");
+        }
+
+        AddInTerminal("Skyltning", "Gate B");
+        AddInTerminal("Skyltning", "Gate B");
+
+        var patterns = await _service.GetRoutePatternsAsync(Sara, RouteId, workplaceId: null, From);
+
+        Assert.Equal(5, RecurringAt(patterns, ShipId).Count);
+        Assert.Equal(new[] { new RecurringLocation("Gate B", "Skyltning", 2) }, RecurringAt(patterns, TerminalId));
     }
 
     // Samma plats med annan stavning räknas ihop, enligt domänens regel. Den senaste stavningen visas.
@@ -94,7 +124,7 @@ public class PatternServiceTests
 
         var patterns = await _service.GetRoutePatternsAsync(Sara, RouteId, workplaceId: null, From);
 
-        var location = Assert.Single(patterns.MostRecurring);
+        var location = Assert.Single(RecurringAt(patterns, ShipId));
         Assert.Equal(2, location.Count);
         Assert.Equal("hytt  7312", location.Location);
     }
@@ -110,12 +140,31 @@ public class PatternServiceTests
 
         var patterns = await _service.GetRoutePatternsAsync(Sara, RouteId, workplaceId: null, From);
 
-        Assert.Empty(patterns.MostRecurring);
+        Assert.Empty(RecurringAt(patterns, ShipId));
+        Assert.Empty(RecurringAt(patterns, TerminalId));
     }
 
-    // Listan har högst fem platser. Här har sju platser loggats två gånger var, och en åttonde tre gånger.
+    // Samma hytt med samma fel på två arbetsplatser är två rader, en i varje lista.
     [Fact]
-    public async Task GetRoutePatterns_ManyRecurringLocations_ReturnsTheFiveMostLogged()
+    public async Task GetRoutePatterns_SameLocationOnTwoWorkplaces_AppearsInBothLists()
+    {
+        AddOnShip("Hytt", "Rum 1");
+        AddOnShip("Hytt", "Rum 1");
+        AddInTerminal("Hytt", "Rum 1");
+        AddInTerminal("Hytt", "Rum 1");
+        AddInTerminal("Hytt", "Rum 1");
+
+        var patterns = await _service.GetRoutePatternsAsync(Sara, RouteId, workplaceId: null, From);
+
+        Assert.Equal(new[] { new RecurringLocation("Rum 1", "Hytt", 2) }, RecurringAt(patterns, ShipId));
+        Assert.Equal(new[] { new RecurringLocation("Rum 1", "Hytt", 3) }, RecurringAt(patterns, TerminalId));
+    }
+
+    // US-3.2, andra kriteriet: har ett fartyg fler än fem återkommande problem visas bara de fem vanligaste.
+    // Här har sju platser loggats två gånger var, och en åttonde tre gånger. Den åttonde står först,
+    // och bland dem med lika antal avgör platsens namn.
+    [Fact]
+    public async Task GetRoutePatterns_MoreThanFiveOnOneWorkplace_ReturnsTheFiveMostLoggedForThatWorkplace()
     {
         for (var number = 1; number <= 7; number++)
         {
@@ -129,11 +178,42 @@ public class PatternServiceTests
 
         var patterns = await _service.GetRoutePatternsAsync(Sara, RouteId, workplaceId: null, From);
 
-        Assert.Equal(5, patterns.MostRecurring.Count);
-        Assert.Equal("Hytt 99", patterns.MostRecurring[0].Location);
+        Assert.Equal(new[] { "Hytt 99", "Hytt 1", "Hytt 2", "Hytt 3", "Hytt 4" }, RecurringAt(patterns, ShipId).Select(location => location.Location));
+        Assert.Equal(new[] { 3, 2, 2, 2, 2 }, RecurringAt(patterns, ShipId).Select(location => location.Count));
     }
 
-    // US-3.2, tredje kriteriet (tjänstens del): inga problem under perioden ger ett svar med nollor och tomma listor,
+    // US-3.2, andra kriteriet: en arbetsplats utan återkommande problem finns ändå med, med en tom lista,
+    // så att vyn kan skriva att den inte har några. Här har bara fartyget något.
+    [Fact]
+    public async Task GetRoutePatterns_WorkplaceWithoutRecurring_IsStillListedWithAnEmptyList()
+    {
+        AddOnShip("Hytt", "Hytt 7312");
+        AddOnShip("Hytt", "Hytt 7312");
+        AddInTerminal("Skyltning", "Gate B");
+
+        var patterns = await _service.GetRoutePatternsAsync(Sara, RouteId, workplaceId: null, From);
+
+        Assert.Equal(2, patterns.RecurringPerWorkplace.Count);
+        Assert.Single(RecurringAt(patterns, ShipId));
+        Assert.Empty(RecurringAt(patterns, TerminalId));
+    }
+
+    // US-3.2, femte kriteriet: med filtret på terminalen finns bara terminalens lista i svaret.
+    [Fact]
+    public async Task GetRoutePatterns_FilteredToOneWorkplace_ReturnsOnlyThatWorkplacesList()
+    {
+        AddInTerminal("Skyltning", "Gate B");
+        AddInTerminal("Skyltning", "Gate B");
+
+        var patterns = await _service.GetRoutePatternsAsync(Sara, RouteId, TerminalId, From);
+
+        var only = Assert.Single(patterns.RecurringPerWorkplace);
+        Assert.Equal(TerminalId, only.WorkplaceId);
+        Assert.Equal("Terminal Göteborg", only.WorkplaceName);
+        Assert.Equal(new[] { new RecurringLocation("Gate B", "Skyltning", 2) }, only.Locations);
+    }
+
+    // US-3.2, sjätte kriteriet (tjänstens del): inga problem under perioden ger ett svar med nollor och tomma listor,
     // inte ett fel. Ruttens namn och arbetsplatser finns ändå med, så att vyn kan rita rubriken och filtret.
     [Fact]
     public async Task GetRoutePatterns_NoIssuesInThePeriod_ReturnsEmptyListsWithRouteAndWorkplaces()
@@ -142,11 +222,11 @@ public class PatternServiceTests
 
         Assert.Equal(0, patterns.TotalIssues);
         Assert.Empty(patterns.PerCategory);
-        Assert.Empty(patterns.MostRecurring);
+        Assert.Equal(2, patterns.RecurringPerWorkplace.Count);
+        Assert.All(patterns.RecurringPerWorkplace, workplace => Assert.Empty(workplace.Locations));
         Assert.Equal("Göteborg–Frederikshavn", patterns.RouteName);
         Assert.Equal(new[] { "M/S Nordvåg", "Terminal Göteborg" }, patterns.Workplaces.Select(workplace => workplace.Name));
     }
-
     // Perioden och filtret skickas vidare till databasfrågan som de är (US-3.2, andra kriteriet).
     // Listan över arbetsplatser är ändå hela ruttens, så att filtret går att byta.
     [Fact]

@@ -487,6 +487,18 @@ a.card:focus-visible {
   font-size: 0.82rem;
 }
 
+/* Mönstervyn: en del per arbetsplats, med arbetsplatsens namn som rubrik över dess lista (S4). */
+.workplace-recurring {
+  display: grid;
+  gap: 6px;
+}
+
+.workplace-recurring h3 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 1rem;
+}
+
 /* Dämpad text för tomma listor och korta förklaringar. */
 .empty {
   margin: 0;

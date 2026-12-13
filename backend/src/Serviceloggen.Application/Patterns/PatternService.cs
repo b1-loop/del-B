@@ -6,14 +6,14 @@ using Serviceloggen.Domain.Enums;
 
 namespace Serviceloggen.Application.Patterns;
 
-// Användningsfallet för mönstervyn (US-3.2): antal problem per kategori och de mest återkommande platserna på en rutt.
+// Användningsfallet för mönstervyn (US-3.2): antal problem per kategori, och för varje arbetsplats på rutten de fem vanligaste återkommande problemen (S4).
 // Det har en egen behörighetsregel. Mönster gäller en hel rutt, och bara ruttens ansvariga får se dem (behörighetsmatrisen).
 public class PatternService
 {
     // Samma text oavsett varför det blev nej, så att svaret inte avslöjar vilka rutter och arbetsplatser som finns (MB-3).
     private const string NotAllowed = "Du har inte behörighet att se mönster för den här rutten.";
 
-    // Så många platser visas som mest i "Mest återkommande".
+    // Så många platser visas som mest i varje arbetsplats lista (S4).
     public const int MaxRecurringLocations = 5;
 
     // En plats måste ha loggats minst så här många gånger under perioden för att räknas som återkommande.
@@ -67,25 +67,44 @@ public class PatternService
             .ThenBy(category => category.CategoryName, StringComparer.Ordinal)
             .ToList();
 
-        // 5. Mest återkommande. Här är en hög "samma arbetsplats, samma kategori och samma plats".
-        //    Domänen avgör vad som är samma plats: "hytt  7312" och "Hytt 7312" hamnar i samma hög.
-        //    Bara högar med minst två problem är med, och högst fem visas.
-        var mostRecurring = issues
-            .GroupBy(issue => (issue.WorkplaceId, issue.CategoryName, Location: Issue.NormalizeLocation(issue.Location)))
+        // 5. Vilka arbetsplatser ska ha en lista? Alla på rutten, eller bara den som filtret pekar på.
+        //    De kommer från rutten och inte från problemen, så att en arbetsplats utan problem också får sin rubrik.
+        var shownWorkplaces = workplaceId is null
+            ? route.Workplaces
+            : route.Workplaces.Where(workplace => workplace.Id == workplaceId).ToList();
+
+        // 6. De vanligaste återkommande problemen, en lista per arbetsplats (S4).
+        //    Select gör om varje arbetsplats till arbetsplatsen med sin lista.
+        var recurringPerWorkplace = shownWorkplaces
+            .Select(workplace => new WorkplaceRecurring(workplace.Id, workplace.Name, MostRecurringAt(workplace.Id, issues)))
+            .ToList();
+
+        return new RoutePatterns(route.Id, route.Name, route.Workplaces, issues.Count, perCategory, recurringPerWorkplace);
+    }
+
+    // Räknar fram de vanligaste återkommande problemen på en arbetsplats: högst fem, flest först.
+    // Metoden är "static" eftersom den bara räknar på det den får in och inte behöver något ur klassen.
+    private static List<RecurringLocation> MostRecurringAt(int workplaceId, IReadOnlyList<LoggedIssue> issues)
+    {
+        return issues
+            // Bara den här arbetsplatsens problem. Samma hyttnummer på ett annat fartyg räknas alltså aldrig hit.
+            .Where(issue => issue.WorkplaceId == workplaceId)
+            // En hög är "samma kategori och samma plats". Domänen avgör vad som är samma plats:
+            // "hytt  7312" och "Hytt 7312" hamnar i samma hög.
+            .GroupBy(issue => (issue.CategoryName, Location: Issue.NormalizeLocation(issue.Location)))
+            // Bara högar med minst två problem är återkommande.
             .Where(group => group.Count() >= MinTimesToBeRecurring)
             .Select(group => new RecurringLocation(
                 // Problemen kommer äldst först, så Last är den senaste stavningen.
                 group.Last().Location,
                 group.Key.CategoryName,
-                group.Key.WorkplaceId,
-                group.Last().WorkplaceName,
                 group.Count()))
+            // Flest först. Vid lika antal avgör platsen och sedan kategorin, så att ordningen alltid blir densamma.
             .OrderByDescending(location => location.Count)
-            .ThenBy(location => location.WorkplaceName, StringComparer.Ordinal)
             .ThenBy(location => location.Location, StringComparer.Ordinal)
+            .ThenBy(location => location.CategoryName, StringComparer.Ordinal)
+            // Take klipper listan vid fem. Det görs sist, efter sorteringen, så att det är de fem vanligaste som blir kvar.
             .Take(MaxRecurringLocations)
             .ToList();
-
-        return new RoutePatterns(route.Id, route.Name, route.Workplaces, issues.Count, perCategory, mostRecurring);
     }
 }

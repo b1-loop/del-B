@@ -1,5 +1,5 @@
 import { api } from './client.ts'
-import type { IssueStatus } from './issues.ts'
+import type { IssueSeverity, IssueStatus } from './issues.ts'
 
 // Anropen som gäller skift och överlämning, och typerna för deras svar.
 // Typerna speglar backendens OngoingShift, HandoverCreatedResponse och HandoverDetails. Ändras de där ska de ändras här.
@@ -50,6 +50,7 @@ export type HandoverIssue = {
   location: string
   categoryName: string
   isRecurring: boolean
+  severity: IssueSeverity
   status: IssueStatus
 }
 

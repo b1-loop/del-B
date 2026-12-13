@@ -7,6 +7,16 @@ import type { OpenIssue } from './workplaces.ts'
 // Problemets status. Stavningen måste vara exakt som i backendens IssueStatus.
 export type IssueStatus = 'Open' | 'Resolved' | 'CannotBeResolvedOnBoard'
 
+// Problemets svårighetsgrad (S3). Stavningen måste vara exakt som i backendens IssueSeverity.
+export type IssueSeverity = 'Low' | 'Medium' | 'High'
+
+// Svårighetsgraden på svenska, för visning. Ordningen här är också ordningen i formulärets lista.
+export const severityLabels: Record<IssueSeverity, string> = {
+  Low: 'Låg',
+  Medium: 'Medel',
+  High: 'Hög',
+}
+
 // Vad som hände i en rad i historiken. Stavningen måste vara exakt som i backendens IssueEventType.
 export type IssueEventType = 'Created' | 'Comment' | 'Closed'
 
@@ -32,6 +42,7 @@ export type IssueDetails = {
   categoryName: string
   description: string
   status: IssueStatus
+  severity: IssueSeverity
   isRecurring: boolean
   // Hur många gånger samma kategori och plats har loggats under de 30 dagarna fram till att problemet loggades,
   // problemet självt inräknat (US-3.1). Alltid 1 för ett problem som inte är återkommande.
@@ -65,6 +76,9 @@ export type NewIssue = {
   categoryId: number | null
   location: string
   description: string
+  // null så länge ingen svårighetsgrad är vald. Inget är förvalt (S3), så då svarar API:t
+  // med felet "Välj svårighetsgrad: Låg, Medel eller Hög."
+  severity: IssueSeverity | null
   // Sant när användaren har sett varningen om att samma problem redan är öppet och valt "Spara ändå" (US-1.3).
   // Frågetecknet betyder att fältet får utelämnas. Då gäller false, och API:t gör kontrollen.
   confirmDuplicate?: boolean

@@ -81,7 +81,7 @@ public class RouteManagerAccessTests : IAsyncLifetime
     // Inget att städa: databasen kastas när alla tester är klara.
     public Task DisposeAsync() => Task.CompletedTask;
 
-    // US-5.2, andra kriteriet: Sara, ruttansvarig för Göteborg–Kiel, ser både fartyget och terminalen på sin rutt.
+    // US-5.2, andra kriteriet: Sara, ruttansvarig för Göteborg–Frederikshavn, ser både fartyget och terminalen på sin rutt.
     [Fact]
     public async Task GetOpenIssues_RouteManager_SeesEveryWorkplaceOnOwnRoute()
     {
@@ -146,12 +146,12 @@ public class RouteManagerAccessTests : IAsyncLifetime
 
         var response = await sara.GetAsync("/api/me/workplaces");
 
-        // Så: fartyget står före terminalen, båda hör till Göteborg–Kiel, och typen kommer som text.
+        // Så: fartyget står före terminalen, båda hör till Göteborg–Frederikshavn, och typen kommer som text.
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var workplaces = (await response.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray().ToList();
         Assert.Equal(new[] { "M/S Nordvåg", "Terminal Göteborg" }, workplaces.Select(w => w.GetProperty("name").GetString()));
         Assert.Equal(new[] { "Ship", "Terminal" }, workplaces.Select(w => w.GetProperty("type").GetString()));
-        Assert.All(workplaces, w => Assert.Equal("Göteborg–Kiel", w.GetProperty("routeName").GetString()));
+        Assert.All(workplaces, w => Assert.Equal("Göteborg–Frederikshavn", w.GetProperty("routeName").GetString()));
 
         // Så: fartyget på den andra rutten finns inte med.
         Assert.DoesNotContain("M/S Testvik", await response.Content.ReadAsStringAsync());
@@ -176,7 +176,7 @@ public class RouteManagerAccessTests : IAsyncLifetime
         }
     }
 
-    // Den andra ruttansvariga får sitt fartyg, med dess enda öppna problem, och inget från Göteborg–Kiel.
+    // Den andra ruttansvariga får sitt fartyg, med dess enda öppna problem, och inget från Göteborg–Frederikshavn.
     [Fact]
     public async Task GetManagedWorkplaces_OtherRouteManager_ListsOnlyTheOtherRoute()
     {
@@ -226,7 +226,7 @@ public class RouteManagerAccessTests : IAsyncLifetime
 
         Assert.Equal("M/S Nordvåg", byId.GetProperty("name").GetString());
         Assert.Equal("Ship", byId.GetProperty("type").GetString());
-        Assert.Equal("Göteborg–Kiel", byId.GetProperty("routeName").GetString());
+        Assert.Equal("Göteborg–Frederikshavn", byId.GetProperty("routeName").GetString());
         Assert.Equal(mine.GetProperty("id").GetInt32(), byId.GetProperty("id").GetInt32());
         Assert.Equal(mine.GetProperty("ongoingDeparture").ValueKind, byId.GetProperty("ongoingDeparture").ValueKind);
     }

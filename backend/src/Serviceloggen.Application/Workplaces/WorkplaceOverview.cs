@@ -11,7 +11,7 @@ public record WorkplaceOverview(
     string Name,
     // Fartyg eller terminal.
     WorkplaceType Type,
-    // Namnet på rutten som arbetsplatsen hör till, t.ex. "Göteborg–Kiel".
+    // Namnet på rutten som arbetsplatsen hör till, t.ex. "Göteborg–Frederikshavn".
     string RouteName,
     // Avgången som pågår just nu. Null för en terminal, och för ett fartyg som ligger i hamn.
     OngoingDeparture? OngoingDeparture);

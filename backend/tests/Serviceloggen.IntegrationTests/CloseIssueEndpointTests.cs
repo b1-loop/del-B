@@ -121,7 +121,7 @@ public class CloseIssueEndpointTests : IAsyncLifetime
         var shiftLeader = await _factory.CreateClientForAsync(TestShiftLeaderNumber);
         var issueId = await LogIssueAsync("Stänghytt 802");
 
-        var response = await CloseAsync(shiftLeader, issueId, "CannotBeResolvedOnBoard", "Reservdel saknas ombord. Beställd till Kiel.", version: 1);
+        var response = await CloseAsync(shiftLeader, issueId, "CannotBeResolvedOnBoard", "Reservdel saknas ombord. Beställd till Frederikshavn.", version: 1);
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.DoesNotContain(issueId, await GetOpenIssueIdsAsync(shiftLeader));
@@ -132,7 +132,7 @@ public class CloseIssueEndpointTests : IAsyncLifetime
         Assert.Equal("CannotBeResolvedOnBoard", issue.GetProperty("status").GetString());
         var closing = issue.GetProperty("history").EnumerateArray().Last();
         Assert.Equal("CannotBeResolvedOnBoard", closing.GetProperty("toStatus").GetString());
-        Assert.Equal("Reservdel saknas ombord. Beställd till Kiel.", closing.GetProperty("comment").GetString());
+        Assert.Equal("Reservdel saknas ombord. Beställd till Frederikshavn.", closing.GetProperty("comment").GetString());
     }
 
     // US-1.6, tredje kriteriet: utan kommentar nekas stängningen, och svaret ber om vad som gjordes.

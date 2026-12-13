@@ -31,7 +31,7 @@ public class MyWorkplaceEndpointTests
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("M/S Nordvåg", body.GetProperty("name").GetString());
         Assert.Equal("Ship", body.GetProperty("type").GetString());
-        Assert.Equal("Göteborg–Kiel", body.GetProperty("routeName").GetString());
+        Assert.Equal("Göteborg–Frederikshavn", body.GetProperty("routeName").GetString());
 
         // Så: id är samma arbetsplats som står i token.
         var me = await client.GetFromJsonAsync<JsonElement>("/api/auth/me");

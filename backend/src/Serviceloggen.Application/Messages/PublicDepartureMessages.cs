@@ -5,7 +5,7 @@ namespace Serviceloggen.Application.Messages;
 // Därför finns här medvetet inga id-nummer, inga namn på personal och ingenting om problem (MB-4).
 // Rutten och avgångstiden är tidtabellsuppgifter och finns med så att passageraren ser att sidan är rätt (beslut 73).
 public record PublicDepartureMessages(
-    // Ruttens namn, t.ex. "Göteborg–Kiel".
+    // Ruttens namn, t.ex. "Göteborg–Frederikshavn".
     string RouteName,
     // När fartyget avgick eller avgår, i UTC.
     DateTime DepartsAt,

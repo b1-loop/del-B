@@ -21,7 +21,7 @@ public class DatabaseSeeder
 
     // Namnen på rutten och arbetsplatserna i testdatan. Seedern slår upp sina egna rader på namn,
     // aldrig som "det enda fartyget". Annars hade API:t inte startat den dag det finns två fartyg.
-    private const string RouteName = "Göteborg–Kiel";
+    private const string RouteName = "Göteborg–Frederikshavn";
     private const string ShipName = "M/S Nordvåg";
     private const string TerminalName = "Terminal Göteborg";
 
@@ -127,7 +127,7 @@ public class DatabaseSeeder
         await _db.SaveChangesAsync();
     }
 
-    // Kopplar den ruttansvariga Sara (3001) till rutten Göteborg–Kiel, om kopplingen inte redan finns (US-5.2).
+    // Kopplar den ruttansvariga Sara (3001) till rutten Göteborg–Frederikshavn, om kopplingen inte redan finns (US-5.2).
     // Metoden går att köra hur många gånger som helst med samma resultat.
     private async Task EnsureRouteManagerAsync()
     {
@@ -330,7 +330,7 @@ public class DatabaseSeeder
             (ship, "1002", "1003", 10, 4, "Lugnt skift. Inget särskilt att lämna över."),
             (ship, "1002", "1003", 9, 9, "Kaffemaskinen på däck 8 är lagad. Håll ett öga på den."),
             (ship, "1002", "1003", 8, 12, "Full båt i kväll. Extra personal i buffén från 19."),
-            (ship, "1002", "1003", 7, 18, "Tekniker kommer ombord i Kiel för wifi i baren."),
+            (ship, "1002", "1003", 7, 18, "Tekniker kommer ombord i Frederikshavn för wifi i baren."),
             (ship, "1002", "1003", 6, 25, "Butiken stängde tidigt, kassasystemet uppdaterades."),
             (ship, "1002", "1003", 5, 41, "Lugnt skift. Städningen av däck 9 är klar."),
             (terminal, "2002", "2003", 4, 7, "Gate B fungerar igen efter kabelbytet."),

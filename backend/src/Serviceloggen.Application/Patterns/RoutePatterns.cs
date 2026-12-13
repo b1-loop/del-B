@@ -3,7 +3,7 @@ namespace Serviceloggen.Application.Patterns;
 // Mönstren för en rutt under en period, så som mönstervyn visar dem (US-3.2, wireframe V6).
 // En läsmodell: en färdig sammanställning som räknas fram av PatternService. Den har inga regler och sparas aldrig.
 public record RoutePatterns(
-    // Ruttens id och namn, t.ex. "Göteborg–Kiel". Namnet visas i rubriken.
+    // Ruttens id och namn, t.ex. "Göteborg–Frederikshavn". Namnet visas i rubriken.
     int RouteId,
     string RouteName,
     // Alla arbetsplatser på rutten, till filtret "Plats". Listan är densamma oavsett vilket filter som är valt.

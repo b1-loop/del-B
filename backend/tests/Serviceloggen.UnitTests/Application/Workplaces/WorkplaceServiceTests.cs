@@ -19,7 +19,7 @@ public class WorkplaceServiceTests
 
     public WorkplaceServiceTests()
     {
-        _workplaces.Add(new WorkplaceOverview(ShipId, "M/S Nordvåg", WorkplaceType.Ship, "Göteborg–Kiel", OngoingDeparture: null));
+        _workplaces.Add(new WorkplaceOverview(ShipId, "M/S Nordvåg", WorkplaceType.Ship, "Göteborg–Frederikshavn", OngoingDeparture: null));
         _service = new WorkplaceService(_workplaces, new WorkplaceAccess(_workplaces));
     }
 
@@ -94,7 +94,7 @@ public class WorkplaceServiceTests
     [InlineData(404)]
     public async Task GetWorkplace_OtherWorkplace_ThrowsAndNeverFetchesOverview(int otherWorkplaceId)
     {
-        _workplaces.Add(new WorkplaceOverview(2, "Terminal Göteborg", WorkplaceType.Terminal, "Göteborg–Kiel", OngoingDeparture: null));
+        _workplaces.Add(new WorkplaceOverview(2, "Terminal Göteborg", WorkplaceType.Terminal, "Göteborg–Frederikshavn", OngoingDeparture: null));
         var user = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
 
         await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetWorkplaceAsync(user, otherWorkplaceId, Now));
@@ -135,7 +135,7 @@ public class WorkplaceServiceTests
     public async Task GetManagedWorkplaces_RouteManager_ReturnsWorkplacesForOwnUserId()
     {
         // Givet: Sara (användare 30) ansvarar för en rutt med ett fartyg. En annan ruttansvarig (31) har ett annat.
-        _workplaces.AddManaged(30, new WorkplaceSummary(ShipId, "M/S Nordvåg", WorkplaceType.Ship, RouteId: 1, "Göteborg–Kiel", OpenIssueCount: 3));
+        _workplaces.AddManaged(30, new WorkplaceSummary(ShipId, "M/S Nordvåg", WorkplaceType.Ship, RouteId: 1, "Göteborg–Frederikshavn", OpenIssueCount: 3));
         _workplaces.AddManaged(31, new WorkplaceSummary(9, "M/S Testvik", WorkplaceType.Ship, RouteId: 2, "Testrutt Norra", OpenIssueCount: 1));
         var sara = new CurrentUser(Id: 30, UserRole.RouteManager, WorkplaceId: null);
 
@@ -163,7 +163,7 @@ public class WorkplaceServiceTests
     public async Task GetManagedWorkplaces_OtherRole_Throws(UserRole role)
     {
         // Användaren har samma id som en ruttansvarig med rutter i faken, för att visa att det är rollen som avgör.
-        _workplaces.AddManaged(7, new WorkplaceSummary(ShipId, "M/S Nordvåg", WorkplaceType.Ship, RouteId: 1, "Göteborg–Kiel", OpenIssueCount: 3));
+        _workplaces.AddManaged(7, new WorkplaceSummary(ShipId, "M/S Nordvåg", WorkplaceType.Ship, RouteId: 1, "Göteborg–Frederikshavn", OpenIssueCount: 3));
         var user = new CurrentUser(Id: 7, role, WorkplaceId: role == UserRole.Admin ? null : ShipId);
 
         await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetManagedWorkplacesAsync(user));

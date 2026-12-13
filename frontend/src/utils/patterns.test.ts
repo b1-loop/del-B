@@ -29,14 +29,14 @@ describe('barPercent', () => {
 describe('distinctRoutes', () => {
   it('ger varje rutt en gång, i den ordning de först dyker upp', () => {
     const workplaces = [
-      { routeId: 1, routeName: 'Göteborg–Kiel' },
-      { routeId: 1, routeName: 'Göteborg–Kiel' },
+      { routeId: 1, routeName: 'Göteborg–Frederikshavn' },
+      { routeId: 1, routeName: 'Göteborg–Frederikshavn' },
       { routeId: 4, routeName: 'Testrutt Norra' },
-      { routeId: 1, routeName: 'Göteborg–Kiel' },
+      { routeId: 1, routeName: 'Göteborg–Frederikshavn' },
     ]
 
     expect(distinctRoutes(workplaces)).toEqual([
-      { id: 1, name: 'Göteborg–Kiel' },
+      { id: 1, name: 'Göteborg–Frederikshavn' },
       { id: 4, name: 'Testrutt Norra' },
     ])
   })

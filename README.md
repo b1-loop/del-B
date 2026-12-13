@@ -37,7 +37,7 @@ Logga in med anställningsnumret och lösenordet på https://serviceloggen-web.o
 | `2001` | Omar | Personal | Terminal Göteborg | Samma som Ida, men i terminalen |
 | `2002` | Elsa | Skiftledare | Terminal Göteborg | Samma som Anton, men i terminalen |
 | `2003` | Johan | Skiftledare | Terminal Göteborg | Samma som Elsa |
-| `3001` | Sara | Ruttansvarig | Ingen, ansvarar för rutten Göteborg–Kiel | Se problemen på ruttens båda arbetsplatser, mönster och mätvärden. Får inte logga, kommentera eller stänga. |
+| `3001` | Sara | Ruttansvarig | Ingen, ansvarar för rutten Göteborg–Frederikshavn | Se problemen på ruttens båda arbetsplatser, mönster och mätvärden. Får inte logga, kommentera eller stänga. |
 | `9001` | Admin | Admin | Ingen | Logga in. Rollen ser inga problem, och det finns ingen adminvy i den här versionen. |
 
 Bra att veta när du provar:
@@ -50,7 +50,7 @@ Bra att veta när du provar:
 ## Mätvärden
 Del A:s tekniska plan har två mätvärden som ska visa om lösningen hjälper. De räknas fram ur databasen av API:t (`GET /api/routes/{id}/metrics`) och visas för den ruttansvariga längst ner på sidan Mönster.
 
-Avläst från den driftsatta appen den 11 december 2026, för rutten Göteborg–Kiel:
+Avläst från den driftsatta appen den 11 december 2026, för rutten Göteborg–Frederikshavn:
 
 | Mätvärde | Resultat | Mål i Del A |
 |---|---|---|

@@ -35,7 +35,7 @@ public class WorkplaceRepositoryTests
         Assert.NotNull(overview);
         Assert.Equal("M/S Nordvåg", overview.Name);
         Assert.Equal(WorkplaceType.Ship, overview.Type);
-        Assert.Equal("Göteborg–Kiel", overview.RouteName);
+        Assert.Equal("Göteborg–Frederikshavn", overview.RouteName);
         Assert.NotNull(overview.OngoingDeparture);
         Assert.Equal(departure.Id, overview.OngoingDeparture.Id);
         Assert.Equal(departure.DepartsAt, overview.OngoingDeparture.DepartsAt);

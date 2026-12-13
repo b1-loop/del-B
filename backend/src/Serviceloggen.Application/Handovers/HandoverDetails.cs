@@ -40,5 +40,7 @@ public record HandoverIssueItem(
     string CategoryName,
     // Sant om problemet är återkommande (KF-6).
     bool IsRecurring,
+    // Låg, Medel eller Hög (S3). Problem med Hög står först, som i listan över öppna problem.
+    IssueSeverity Severity,
     // Problemets status just nu.
     IssueStatus Status);

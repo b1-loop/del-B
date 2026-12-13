@@ -23,6 +23,8 @@ public record IssueDetails(
     string Description,
     // Öppen, Åtgärdad eller Kan inte åtgärdas ombord.
     IssueStatus Status,
+    // Låg, Medel eller Hög (S3).
+    IssueSeverity Severity,
     // Sant om problemet är återkommande (KF-6).
     bool IsRecurring,
     // Namnet på den som loggade.

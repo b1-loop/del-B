@@ -96,7 +96,7 @@ public class RoutePatternsTests : IAsyncLifetime
         // Hjälpfunktion: ett problem som loggades för ett visst antal dagar sedan.
         Issue Logged(int workplaceId, string category, string location, int daysAgo)
         {
-            return new Issue(workplaceId, departureId: null, categories[category], staff.Id, location, "Testbeskrivning.", now.AddDays(-daysAgo));
+            return new Issue(workplaceId, departureId: null, categories[category], staff.Id, location, "Testbeskrivning.", severity: IssueSeverity.Medium, now.AddDays(-daysAgo));
         }
 
         // Ett av problemen stängs, för att visa att mönstren räknar både öppna och stängda.

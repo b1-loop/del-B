@@ -72,7 +72,7 @@ public class RouteManagerAccessTests : IAsyncLifetime
         // Kopplingen som testerna handlar om, och ett öppet problem på fartyget att försöka läsa.
         var categoryId = await db.Categories.Where(category => category.Name == "Hytt").Select(category => category.Id).SingleAsync();
         db.RouteManagers.Add(new RouteManager(route.Id, manager.Id));
-        db.Issues.Add(new Issue(ship.Id, departureId: null, categoryId, staff.Id, "Testhytt 1", "Lampan blinkar.", DateTime.UtcNow.AddHours(-1)));
+        db.Issues.Add(new Issue(ship.Id, departureId: null, categoryId, staff.Id, "Testhytt 1", "Lampan blinkar.", severity: IssueSeverity.Medium, DateTime.UtcNow.AddHours(-1)));
         await db.SaveChangesAsync();
 
         _otherShipId = ship.Id;

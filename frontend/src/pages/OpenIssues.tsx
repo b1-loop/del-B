@@ -6,6 +6,7 @@ import type { OpenIssue, WorkplaceOverview } from '../api/workplaces.ts'
 import { useAuth } from '../auth/AuthContext.ts'
 import { ErrorMessage } from '../components/ErrorMessage.tsx'
 import { Loading } from '../components/Loading.tsx'
+import { SeverityPill } from '../components/SeverityPill.tsx'
 import { formatDate, formatWhen } from '../utils/time.ts'
 import { describeWorkplace } from '../utils/workplace.ts'
 
@@ -127,8 +128,9 @@ function IssueCard({ issue, workplace }: { issue: OpenIssue; workplace: Workplac
         <b>
           {issue.location} – {issue.categoryName}
         </b>
+        {/* Svårighetsgraden står först på raden, så att den syns direkt (US-1.4, första kriteriet). */}
         <small>
-          Öppen · {formatWhen(issue.createdAt)} · {issue.createdByName}
+          <SeverityPill severity={issue.severity} /> Öppen · {formatWhen(issue.createdAt)} · {issue.createdByName}
         </small>
 
         {/* "villkor && element" ritar elementet bara när villkoret är sant. */}

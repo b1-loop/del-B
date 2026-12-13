@@ -292,6 +292,7 @@ public class AddCommentEndpointTests : IAsyncLifetime
         var response = await client.PostAsJsonAsync($"/api/workplaces/{_shipId}/issues", new
         {
             categoryId,
+            severity = "Medium",
             location,
             description = "Testbeskrivning.",
             // Flera tester loggar samma plats, och det här testet handlar inte om dubblettvarningen (US-1.3).
@@ -318,7 +319,7 @@ public class AddCommentEndpointTests : IAsyncLifetime
         var categoryId = await db.Categories.Select(category => category.Id).FirstAsync();
 
         var loggedAt = DateTime.UtcNow.AddHours(-2);
-        var issue = new Issue(_shipId, departureId: null, categoryId, _staffId, location, "Testbeskrivning.", loggedAt);
+        var issue = new Issue(_shipId, departureId: null, categoryId, _staffId, location, "Testbeskrivning.", severity: IssueSeverity.Medium, loggedAt);
         issue.Close(_staffId, IssueStatus.Resolved, "Lagades.", loggedAt.AddHours(1));
 
         db.Issues.Add(issue);

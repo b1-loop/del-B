@@ -124,7 +124,7 @@ public class IssueVersionTests : IAsyncLifetime
     {
         await using var scope = _factory.Services.CreateAsyncScope();
         var repository = scope.ServiceProvider.GetRequiredService<IIssueRepository>();
-        var issue = new Issue(_shipId, departureId: null, _categoryId, _staffId, location, "Testbeskrivning.", DateTime.UtcNow.AddMinutes(-5));
+        var issue = new Issue(_shipId, departureId: null, _categoryId, _staffId, location, "Testbeskrivning.", severity: IssueSeverity.Medium, DateTime.UtcNow.AddMinutes(-5));
         await repository.AddAsync(issue);
         return issue.Id;
     }

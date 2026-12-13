@@ -24,6 +24,13 @@ public class IssueConfiguration : IEntityTypeConfiguration<Issue>
             .HasConversion<string>()
             .HasMaxLength(30);
 
+        // Svårighetsgraden sparas också som text ("Low", "Medium" eller "High"), så att den går att läsa i databasen.
+        // Tio tecken räcker för det längsta namnet. Kolumnen är obligatorisk: ett problem utan svårighetsgrad finns inte (S3).
+        builder.Property(issue => issue.Severity)
+            .HasConversion<string>()
+            .HasMaxLength(10)
+            .IsRequired();
+
         // Versionsnumret, som Issue ökar vid varje ändring (US-1.6, fjärde kriteriet).
         builder.Property(issue => issue.Version)
             // Problem som fanns innan kolumnen lades till får version 1, samma som ett nytt problem.

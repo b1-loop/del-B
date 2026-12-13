@@ -32,8 +32,8 @@ public class IssueServiceTests
     // ett problem på fartyget och ett i terminalen.
     public IssueServiceTests()
     {
-        _issues.Add(ShipId, new OpenIssueItem(10, "Hytt 7312", "Hytt", "Ida", DateTime.UtcNow, IsRecurring: true));
-        _issues.Add(TerminalId, new OpenIssueItem(20, "Incheckning fil 3", "Skyltning", "Omar", DateTime.UtcNow, IsRecurring: false));
+        _issues.Add(ShipId, new OpenIssueItem(10, "Hytt 7312", "Hytt", "Ida", DateTime.UtcNow, IsRecurring: true, IssueSeverity.High));
+        _issues.Add(TerminalId, new OpenIssueItem(20, "Incheckning fil 3", "Skyltning", "Omar", DateTime.UtcNow, IsRecurring: false, IssueSeverity.Low));
         // Den riktiga behörighetsregeln (WorkplaceAccess) används, med en fake bara för databasen under den.
         // Testerna här bevisar därför regeln och att IssueService verkligen frågar den.
         // Validatorn är också den riktiga. Den har inga beroenden och behöver ingen fake.
@@ -198,7 +198,7 @@ public class IssueServiceTests
             new(IssueEventType.Created, IssueStatus.Open, Comment: null, "Ida", loggedAt),
         };
 
-        return new IssueDetails(id, workplaceId, workplaceName, location, CabinCategoryId, "Hytt", "Beskrivning", IssueStatus.Open,
+        return new IssueDetails(id, workplaceId, workplaceName, location, CabinCategoryId, "Hytt", "Beskrivning", IssueStatus.Open, IssueSeverity.Medium,
             isRecurring, "Ida", loggedAt, Version: 1, history);
     }
 
@@ -398,7 +398,7 @@ public class IssueServiceTests
     private static readonly DateTime Now = new(2026, 12, 10, 18, 10, 0, DateTimeKind.Utc);
 
     // Ett komplett anrop, som i första kriteriet i US-1.1.
-    private static readonly LogIssueRequest ValidRequest = new(CabinCategoryId, "Hytt 7312", "Låset går inte att låsa.");
+    private static readonly LogIssueRequest ValidRequest = new(CabinCategoryId, "Hytt 7312", "Låset går inte att låsa.", IssueSeverity.Medium);
 
     // Hjälpmetod: lägger in fartyget med en pågående avgång och terminalen utan.
     private void AddShipAtSeaAndTerminal()
@@ -446,7 +446,7 @@ public class IssueServiceTests
         AddShipAtSeaAndTerminal();
         var omar = new CurrentUser(Id: 8, UserRole.Staff, WorkplaceId: TerminalId);
 
-        await _service.LogIssueAsync(omar, TerminalId, new LogIssueRequest(CabinCategoryId, "Incheckning fil 3", "Skylten är felvänd."), Now);
+        await _service.LogIssueAsync(omar, TerminalId, new LogIssueRequest(CabinCategoryId, "Incheckning fil 3", "Skylten är felvänd.", IssueSeverity.Medium), Now);
 
         var saved = Assert.Single(_issues.Added);
         Assert.Equal(TerminalId, saved.WorkplaceId);
@@ -517,9 +517,9 @@ public class IssueServiceTests
         await Assert.ThrowsAsync<ForbiddenException>(() => _service.LogIssueAsync(sara, ShipId, empty, Now));
     }
 
-    // US-1.1, andra kriteriet: saknas kategori, plats och beskrivning sparas inget, och felet säger alla tre.
+    // US-1.1, andra kriteriet: saknas kategori, plats, beskrivning och svårighetsgrad sparas inget, och felet säger alla fyra.
     [Fact]
-    public async Task LogIssue_EmptyRequest_ThrowsWithAllThreeFieldsAndSavesNothing()
+    public async Task LogIssue_EmptyRequest_ThrowsWithAllFourFieldsAndSavesNothing()
     {
         AddShipAtSeaAndTerminal();
         var ida = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
@@ -528,11 +528,47 @@ public class IssueServiceTests
         var error = await Assert.ThrowsAsync<ValidationException>(() => _service.LogIssueAsync(ida, ShipId, empty, Now));
 
         var fields = error.Errors.Select(failure => failure.PropertyName).ToList();
-        Assert.Equal(new[] { "CategoryId", "Location", "Description" }, fields);
+        Assert.Equal(new[] { "CategoryId", "Location", "Description", "Severity" }, fields);
         Assert.Empty(_issues.Added);
 
         // Så: ingen fråga ställdes om avgången. Valideringen stoppade anropet före det.
         Assert.Empty(_workplaces.OverviewRequests);
+    }
+
+    // US-1.1, första kriteriet: problemet sparas med den svårighetsgrad som användaren valde (S3).
+    // Alla tre nivåerna provas, så att tjänsten inte kan skicka samma nivå varje gång.
+    [Theory]
+    [InlineData(IssueSeverity.Low)]
+    [InlineData(IssueSeverity.Medium)]
+    [InlineData(IssueSeverity.High)]
+    public async Task LogIssue_WithSeverity_SavesTheChosenLevel(IssueSeverity severity)
+    {
+        AddShipAtSeaAndTerminal();
+        var ida = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
+
+        await _service.LogIssueAsync(ida, ShipId, ValidRequest with { Severity = severity }, Now);
+
+        var saved = Assert.Single(_issues.Added);
+        Assert.Equal(severity, saved.Severity);
+    }
+
+    // US-1.1, andra kriteriet: saknas bara svårighetsgraden sparas inget, och felet pekar ut just den.
+    // null är ett anrop utan fältet. 7 är ett tal som inte är någon nivå.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(7)]
+    public async Task LogIssue_MissingOrUnknownSeverity_ThrowsAndSavesNothing(int? value)
+    {
+        AddShipAtSeaAndTerminal();
+        var ida = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
+        var request = ValidRequest with { Severity = (IssueSeverity?)value };
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() => _service.LogIssueAsync(ida, ShipId, request, Now));
+
+        var failure = Assert.Single(error.Errors);
+        Assert.Equal("Severity", failure.PropertyName);
+        Assert.Equal("Välj svårighetsgrad: Låg, Medel eller Hög.", failure.ErrorMessage);
+        Assert.Empty(_issues.Added);
     }
 
     // Ett kategori-id som inte finns ger ett begripligt fel, och inget sparas.
@@ -556,7 +592,7 @@ public class IssueServiceTests
         AddShipAtSeaAndTerminal();
         var ida = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
 
-        await _service.LogIssueAsync(ida, ShipId, new LogIssueRequest(CabinCategoryId, "  Hytt 7312 ", " Låset kärvar.  "), Now);
+        await _service.LogIssueAsync(ida, ShipId, new LogIssueRequest(CabinCategoryId, "  Hytt 7312 ", " Låset kärvar.  ", IssueSeverity.Medium), Now);
 
         var saved = Assert.Single(_issues.Added);
         Assert.Equal("Hytt 7312", saved.Location);
@@ -571,7 +607,7 @@ public class IssueServiceTests
         AddShipAtSeaAndTerminal();
         var ida = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
 
-        await _service.LogIssueAsync(ida, ShipId, new LogIssueRequest(CabinCategoryId, location, "Låset går inte att låsa."), Now);
+        await _service.LogIssueAsync(ida, ShipId, new LogIssueRequest(CabinCategoryId, location, "Låset går inte att låsa.", IssueSeverity.Medium), Now);
 
         return Assert.Single(_issues.Added);
     }
@@ -664,7 +700,7 @@ public class IssueServiceTests
 
     // Idas påhittade inloggning på fartyget, och ett öppet problem som Anton loggade i hytt 7312 för en timme sedan.
     private static readonly CurrentUser IdaOnShip = new(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
-    private static readonly OpenIssueItem OpenCabin7312 = new(55, "Hytt 7312", "Hytt", "Anton", Now.AddHours(-1), IsRecurring: false);
+    private static readonly OpenIssueItem OpenCabin7312 = new(55, "Hytt 7312", "Hytt", "Anton", Now.AddHours(-1), IsRecurring: false, IssueSeverity.Medium);
 
     // US-1.3, första kriteriet: samma kategori och plats är redan öppet på fartyget. Ingenting sparas,
     // och felet bär med sig det befintliga problemet, så att appen kan visa det.
@@ -691,7 +727,7 @@ public class IssueServiceTests
     {
         AddShipAtSeaAndTerminal();
         _issues.AddOpenInCategory(ShipId, CabinCategoryId, OpenCabin7312);
-        var request = new LogIssueRequest(CabinCategoryId, written, "Låset går inte att låsa.");
+        var request = new LogIssueRequest(CabinCategoryId, written, "Låset går inte att låsa.", IssueSeverity.Medium);
 
         var exception = await Assert.ThrowsAsync<DuplicateIssueException>(
             () => _service.LogIssueAsync(IdaOnShip, ShipId, request, Now));
@@ -922,7 +958,7 @@ public class IssueServiceTests
     // Hjälpmetod: lägger in ett öppet problem på fartyget, loggat en timme före Now, och lämnar tillbaka det.
     private Issue AddOpenIssueOnShip()
     {
-        var issue = new Issue(ShipId, departureId: null, CabinCategoryId, createdById: 7, "Hytt 7312", "Låset går inte att låsa.", Now.AddHours(-1));
+        var issue = new Issue(ShipId, departureId: null, CabinCategoryId, createdById: 7, "Hytt 7312", "Låset går inte att låsa.", severity: IssueSeverity.Medium, Now.AddHours(-1));
         _issues.AddExisting(OpenShipIssueId, issue);
         return issue;
     }

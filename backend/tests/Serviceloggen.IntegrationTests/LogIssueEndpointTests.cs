@@ -88,6 +88,7 @@ public class LogIssueEndpointTests : IAsyncLifetime
         var response = await client.PostAsJsonAsync($"/api/workplaces/{_testShipId}/issues", new
         {
             categoryId = await GetCategoryIdAsync(client, "Hytt"),
+            severity = "Medium",
             location = "Testhytt 301",
             description = "Låset går inte att låsa."
         });
@@ -126,6 +127,7 @@ public class LogIssueEndpointTests : IAsyncLifetime
         var response = await client.PostAsJsonAsync($"/api/workplaces/{_testShipId}/issues", new
         {
             categoryId = await GetCategoryIdAsync(client, "Butik"),
+            severity = "Medium",
             location = "Testbutik 302",
             description = "Kassan startar inte."
         });
@@ -135,7 +137,7 @@ public class LogIssueEndpointTests : IAsyncLifetime
         Assert.Contains(list.EnumerateArray(), item => item.GetProperty("id").GetInt32() == issueId);
     }
 
-    // US-1.1, andra kriteriet: saknas kategori, plats och beskrivning sparas inget,
+    // US-1.1, andra kriteriet: saknas kategori, plats, beskrivning och svårighetsgrad sparas inget,
     // och svaret säger vilka fält det gäller, på svenska.
     [Fact]
     public async Task LogIssue_EmptyForm_Returns400WithAnErrorPerFieldAndSavesNothing()
@@ -154,6 +156,7 @@ public class LogIssueEndpointTests : IAsyncLifetime
         Assert.Equal("Välj en kategori.", errors.GetProperty("categoryId")[0].GetString());
         Assert.Equal("Plats måste anges.", errors.GetProperty("location")[0].GetString());
         Assert.Equal("Beskrivning måste anges.", errors.GetProperty("description")[0].GetString());
+        Assert.Equal("Välj svårighetsgrad: Låg, Medel eller Hög.", errors.GetProperty("severity")[0].GetString());
 
         // Så: inget sparades.
         Assert.Equal(countBefore, await CountIssuesAsync(_testShipId));
@@ -168,12 +171,89 @@ public class LogIssueEndpointTests : IAsyncLifetime
         var response = await client.PostAsJsonAsync($"/api/workplaces/{_testShipId}/issues", new
         {
             categoryId = await GetCategoryIdAsync(client, "Hytt"),
+            severity = "Medium",
             location = "Testhytt 303"
         });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var errors = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors");
         Assert.Equal("description", Assert.Single(errors.EnumerateObject()).Name);
+    }
+
+    // US-1.1, första kriteriet: problemet sparas med den svårighetsgrad som valdes (S3).
+    // Alla tre nivåerna skickas som text, som formuläret gör, och läses sedan direkt i databasen.
+    [Theory]
+    [InlineData("Low", IssueSeverity.Low)]
+    [InlineData("Medium", IssueSeverity.Medium)]
+    [InlineData("High", IssueSeverity.High)]
+    public async Task LogIssue_WithSeverity_SavesTheChosenLevel(string sent, IssueSeverity expected)
+    {
+        var client = await _factory.CreateClientForAsync(TestStaffNumber);
+
+        var response = await client.PostAsJsonAsync($"/api/workplaces/{_testShipId}/issues", new
+        {
+            categoryId = await GetCategoryIdAsync(client, "Hytt"),
+            severity = sent,
+            location = $"Testhytt nivå {sent}",
+            description = "Låset går inte att låsa."
+        });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var issueId = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
+        Assert.Equal(expected, await GetSeverityAsync(issueId));
+
+        // Så: svårighetsgraden syns som text i svaren, både på problemets sida och i listan över öppna problem (US-1.4).
+        var details = await client.GetFromJsonAsync<JsonElement>($"/api/issues/{issueId}");
+        Assert.Equal(sent, details.GetProperty("severity").GetString());
+        var list = await client.GetFromJsonAsync<JsonElement>($"/api/workplaces/{_testShipId}/issues");
+        var row = list.EnumerateArray().Single(item => item.GetProperty("id").GetInt32() == issueId);
+        Assert.Equal(sent, row.GetProperty("severity").GetString());
+    }
+
+    // US-1.1, andra kriteriet: saknas bara svårighetsgraden sparas inget, och svaret pekar ut just det fältet.
+    // Inget är förvalt (S3), så ett anrop utan fältet får aldrig bli till en nivå av sig självt.
+    [Fact]
+    public async Task LogIssue_OnlySeverityMissing_Returns400ForThatFieldAndSavesNothing()
+    {
+        var client = await _factory.CreateClientForAsync(TestStaffNumber);
+        var countBefore = await CountIssuesAsync(_testShipId);
+
+        var response = await client.PostAsJsonAsync($"/api/workplaces/{_testShipId}/issues", new
+        {
+            categoryId = await GetCategoryIdAsync(client, "Hytt"),
+            location = "Testhytt utan nivå",
+            description = "Låset går inte att låsa."
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var errors = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors");
+        var error = Assert.Single(errors.EnumerateObject());
+        Assert.Equal("severity", error.Name);
+        Assert.Equal("Välj svårighetsgrad: Låg, Medel eller Hög.", error.Value[0].GetString());
+        Assert.Equal(countBefore, await CountIssuesAsync(_testShipId));
+    }
+
+    // En nivå som inte finns nekas med 400, och inget sparas. Det gäller både påhittad text,
+    // ett tal som inte är någon nivå, och värdet null.
+    [Theory]
+    [InlineData("\"Kritisk\"")]
+    [InlineData("\"\"")]
+    [InlineData("7")]
+    [InlineData("0")]
+    [InlineData("null")]
+    public async Task LogIssue_SeverityThatIsNoLevel_Returns400AndSavesNothing(string severityAsJson)
+    {
+        var client = await _factory.CreateClientForAsync(TestStaffNumber);
+        var categoryId = await GetCategoryIdAsync(client, "Hytt");
+        var countBefore = await CountIssuesAsync(_testShipId);
+
+        // Kroppen skrivs som rå JSON, så att värdet kan vara både text, tal och null.
+        var json = $$"""{"categoryId":{{categoryId}},"location":"Testhytt fel nivå","description":"Låset går inte att låsa.","severity":{{severityAsJson}}}""";
+        var response = await client.PostAsync($"/api/workplaces/{_testShipId}/issues", new StringContent(json, System.Text.Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(countBefore, await CountIssuesAsync(_testShipId));
     }
 
     // Ett kategori-id som inte finns ger 400 med en begriplig text, och inget sparas.
@@ -186,6 +266,7 @@ public class LogIssueEndpointTests : IAsyncLifetime
         var response = await client.PostAsJsonAsync($"/api/workplaces/{_testShipId}/issues", new
         {
             categoryId = 999_999,
+            severity = "Medium",
             location = "Testhytt 304",
             description = "Beskrivning."
         });
@@ -208,6 +289,7 @@ public class LogIssueEndpointTests : IAsyncLifetime
         var response = await client.PostAsJsonAsync($"/api/workplaces/{_testShipId}/issues", new
         {
             categoryId = await GetCategoryIdAsync(client, "Hytt"),
+            severity = "Medium",
             location = "Testhytt 305",
             description = "Försök att förfalska.",
             createdById = 1,
@@ -245,6 +327,7 @@ public class LogIssueEndpointTests : IAsyncLifetime
         var response = await client.PostAsJsonAsync($"/api/workplaces/{otherWorkplaceId}/issues", new
         {
             categoryId = await GetCategoryIdAsync(client, "Hytt"),
+            severity = "Medium",
             location = "Smyghytt",
             description = "Ska inte sparas."
         });
@@ -269,6 +352,7 @@ public class LogIssueEndpointTests : IAsyncLifetime
         var response = await sara.PostAsJsonAsync($"/api/workplaces/{nordvagId}/issues", new
         {
             categoryId = await GetCategoryIdAsync(sara, "Hytt"),
+            severity = "Medium",
             location = "Smyghytt",
             description = "Ska inte sparas."
         });
@@ -301,6 +385,7 @@ public class LogIssueEndpointTests : IAsyncLifetime
         var response = await admin.PostAsJsonAsync($"/api/workplaces/{nordvagId}/issues", new
         {
             categoryId = await GetCategoryIdAsync(admin, "Hytt"),
+            severity = "Medium",
             location = "Smyghytt",
             description = "Ska inte sparas."
         });
@@ -319,6 +404,7 @@ public class LogIssueEndpointTests : IAsyncLifetime
         var response = await anonymous.PostAsJsonAsync($"/api/workplaces/{_testShipId}/issues", new
         {
             categoryId = 1,
+            severity = "Medium",
             location = "Smyghytt",
             description = "Ska inte sparas."
         });
@@ -350,6 +436,14 @@ public class LogIssueEndpointTests : IAsyncLifetime
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         return await db.Issues.CountAsync(issue => issue.WorkplaceId == workplaceId);
+    }
+
+    // Hjälpmetod: läser ett problems svårighetsgrad direkt i databasen.
+    private async Task<IssueSeverity> GetSeverityAsync(int issueId)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await db.Issues.Where(issue => issue.Id == issueId).Select(issue => issue.Severity).SingleAsync();
     }
 
     // Hjälpmetod: läser vilken avgång ett problem är kopplat till, direkt i databasen.

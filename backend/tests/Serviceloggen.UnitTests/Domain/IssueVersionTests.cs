@@ -12,7 +12,7 @@ public class IssueVersionTests
 
     private static Issue CreateOpenIssue()
     {
-        return new Issue(workplaceId: 1, departureId: 3, categoryId: 2, createdById: 7, "Hytt 7312", "Låset går inte att låsa", Now);
+        return new Issue(workplaceId: 1, departureId: 3, categoryId: 2, createdById: 7, "Hytt 7312", "Låset går inte att låsa", severity: IssueSeverity.Medium, Now);
     }
 
     // Ett nytt problem har version 1.

@@ -4,7 +4,8 @@ import { Link, Navigate, useNavigate } from 'react-router'
 import { getCategories } from '../api/categories.ts'
 import type { Category } from '../api/categories.ts'
 import { ApiError } from '../api/client.ts'
-import { getDuplicate, logIssue } from '../api/issues.ts'
+import { getDuplicate, logIssue, severityLabels } from '../api/issues.ts'
+import type { IssueSeverity } from '../api/issues.ts'
 import { getWorkplace } from '../api/workplaces.ts'
 import type { OpenIssue, WorkplaceOverview } from '../api/workplaces.ts'
 import { useAuth } from '../auth/AuthContext.ts'
@@ -52,6 +53,10 @@ function LogIssueForm({ workplaceId }: { workplaceId: number }) {
   const [categoryId, setCategoryId] = useState('')
   const [location, setLocation] = useState('')
   const [description, setDescription] = useState('')
+
+  // Svårighetsgraden. Tom text betyder att ingen nivå är vald. Den börjar tom med flit:
+  // inget är förvalt, så att användaren måste ta ställning (S3).
+  const [severity, setSeverity] = useState<IssueSeverity | ''>('')
 
   // Sant medan problemet sparas. Knappen är då låst, så att ett dubbeltryck inte ger två problem.
   const [isSaving, setIsSaving] = useState(false)
@@ -121,6 +126,8 @@ function LogIssueForm({ workplaceId }: { workplaceId: number }) {
         categoryId: categoryId === '' ? null : Number(categoryId),
         location,
         description,
+        // Tom text skickas som null. Då svarar API:t att svårighetsgraden måste väljas.
+        severity: severity === '' ? null : severity,
         confirmDuplicate,
       })
 
@@ -221,6 +228,28 @@ function LogIssueForm({ workplaceId }: { workplaceId: number }) {
               aria-invalid={fieldErrors.location !== undefined}
             />
             <FieldError messages={fieldErrors.location} />
+          </label>
+
+          <label>
+            Svårighetsgrad
+            <select
+              value={severity}
+              // En <select> lämnar alltid text. Värdena i listan är just de tre nivåerna och tom text,
+              // och "as" talar om det för TypeScript, som inte kan se det själv.
+              onChange={(event) => setSeverity(event.target.value as IssueSeverity | '')}
+              disabled={isSaving}
+              aria-invalid={fieldErrors.severity !== undefined}
+            >
+              {/* Första raden har tomt värde och betyder "inget valt". Den är vald från början (S3). */}
+              <option value="">Välj svårighetsgrad</option>
+              {/* Object.entries ger paren ur severityLabels: ["Low", "Låg"], ["Medium", "Medel"], ["High", "Hög"]. */}
+              {Object.entries(severityLabels).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <FieldError messages={fieldErrors.severity} />
           </label>
 
           <label>

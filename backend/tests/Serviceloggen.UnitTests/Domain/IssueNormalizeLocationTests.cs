@@ -1,3 +1,4 @@
+using Serviceloggen.Domain.Enums;
 using Serviceloggen.Domain.Entities;
 
 namespace Serviceloggen.UnitTests.Domain;
@@ -46,7 +47,7 @@ public class IssueNormalizeLocationTests
     public void IsAtSameLocationAs_ComparesNormalizedButKeepsOriginalText()
     {
         var issue = new Issue(workplaceId: 1, departureId: null, categoryId: 1, createdById: 1,
-            "Hytt 7312", "Låset kärvar.", new DateTime(2026, 12, 10, 8, 0, 0, DateTimeKind.Utc));
+            "Hytt 7312", "Låset kärvar.", severity: IssueSeverity.Medium, new DateTime(2026, 12, 10, 8, 0, 0, DateTimeKind.Utc));
 
         Assert.True(issue.IsAtSameLocationAs("hytt  7312"));
         Assert.True(issue.IsAtSameLocationAs(" HYTT 7312 "));

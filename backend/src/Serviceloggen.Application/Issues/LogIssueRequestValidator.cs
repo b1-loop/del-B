@@ -26,5 +26,13 @@ public class LogIssueRequestValidator : AbstractValidator<LogIssueRequest>
         RuleFor(request => request.Description)
             .NotEmpty().WithMessage("Beskrivning måste anges.")
             .MaximumLength(Issue.MaxDescriptionLength).WithMessage($"Beskrivning får vara högst {Issue.MaxDescriptionLength} tecken.");
+
+        // Svårighetsgraden måste vara vald (S3). IsInEnum underkänner också ett tal som inte är någon nivå, t.ex. 7.
+        // Ett anrop kan skicka nivån som tal i stället för text, så den kontrollen behövs.
+        // Cascade(Stop) gör att bara det första felet rapporteras, så att ett saknat värde inte ger två meddelanden.
+        RuleFor(request => request.Severity)
+            .Cascade(CascadeMode.Stop)
+            .NotNull().WithMessage("Välj svårighetsgrad: Låg, Medel eller Hög.")
+            .IsInEnum().WithMessage("Välj svårighetsgrad: Låg, Medel eller Hög.");
     }
 }

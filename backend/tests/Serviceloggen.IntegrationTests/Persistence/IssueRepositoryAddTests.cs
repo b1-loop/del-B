@@ -74,7 +74,7 @@ public class IssueRepositoryAddTests : IAsyncLifetime
     public async Task Add_NewIssue_SavesItWithCreatedEventAndGivesItAnId()
     {
         var loggedAt = new DateTime(2026, 12, 10, 9, 30, 0, DateTimeKind.Utc);
-        var issue = new Issue(_workplaceId, departureId: null, _categoryId, _userId, "Testhytt 101", "Kranen droppar.", loggedAt);
+        var issue = new Issue(_workplaceId, departureId: null, _categoryId, _userId, "Testhytt 101", "Kranen droppar.", severity: IssueSeverity.Medium, loggedAt);
 
         // När: problemet sparas. Det görs i ett eget "scope", alltså med en egen databasanslutning.
         await using (var saveScope = _factory.Services.CreateAsyncScope())
@@ -112,7 +112,7 @@ public class IssueRepositoryAddTests : IAsyncLifetime
     [Fact]
     public async Task Add_NewIssue_ShowsUpAmongOpenIssuesOnTheWorkplace()
     {
-        var issue = new Issue(_workplaceId, departureId: null, _categoryId, _userId, "Testhytt 102", "Lampan är trasig.", DateTime.UtcNow);
+        var issue = new Issue(_workplaceId, departureId: null, _categoryId, _userId, "Testhytt 102", "Lampan är trasig.", severity: IssueSeverity.Medium, DateTime.UtcNow);
 
         await using var scope = _factory.Services.CreateAsyncScope();
         var issues = scope.ServiceProvider.GetRequiredService<IIssueRepository>();
@@ -127,7 +127,7 @@ public class IssueRepositoryAddTests : IAsyncLifetime
     [Fact]
     public async Task Add_IssueWithoutDeparture_SavesNullAsDeparture()
     {
-        var issue = new Issue(_workplaceId, departureId: null, _categoryId, _userId, "Testhytt 103", "Dörren gnisslar.", DateTime.UtcNow);
+        var issue = new Issue(_workplaceId, departureId: null, _categoryId, _userId, "Testhytt 103", "Dörren gnisslar.", severity: IssueSeverity.Medium, DateTime.UtcNow);
 
         await using var scope = _factory.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IIssueRepository>().AddAsync(issue);

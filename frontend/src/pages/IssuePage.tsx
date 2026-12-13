@@ -7,6 +7,7 @@ import type { ClosingStatus, IssueDetails, IssueHistoryItem } from '../api/issue
 import { useAuth } from '../auth/AuthContext.ts'
 import { ErrorMessage } from '../components/ErrorMessage.tsx'
 import { Loading } from '../components/Loading.tsx'
+import { SeverityPill } from '../components/SeverityPill.tsx'
 import { archiveSearchPath } from '../utils/archive.ts'
 import { formatWhen } from '../utils/time.ts'
 
@@ -143,6 +144,8 @@ function IssueContent({ issue }: { issue: IssueDetails }) {
       {/* Statusen som en märkning. Klassen "status-Open" osv. ger den rätt färg i index.css. */}
       <div className="pills">
         <span className={`pill status-${issue.status}`}>{statusLabels[issue.status]}</span>
+        {/* Svårighetsgraden bredvid statusen, som i wireframe V4. */}
+        <SeverityPill severity={issue.severity} />
         {/* US-3.1: märket säger också hur många gånger platsen har loggats, t.ex. "3 gånger".
             Ett återkommande problem har alltid loggats minst två gånger, så ordet behöver ingen ental-form. */}
         {issue.isRecurring && <span className="pill">↻ Återkommande: {issue.timesLogged} gånger</span>}

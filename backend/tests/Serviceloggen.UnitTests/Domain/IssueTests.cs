@@ -23,7 +23,7 @@ public class IssueTests
             categoryId: 2,
             createdById: 7,
             location: "Hytt 7312",
-            description: "Låset går inte att låsa",
+            description: "Låset går inte att låsa", severity: IssueSeverity.Medium,
             createdAt: Now);
 
         // Så: problemet är öppet och har alla värden.
@@ -48,7 +48,7 @@ public class IssueTests
             categoryId: 4,
             createdById: 8,
             location: "Gate B",
-            description: "Skylten sitter felvänd",
+            description: "Skylten sitter felvänd", severity: IssueSeverity.Medium,
             createdAt: Now);
 
         // Så: problemet hör till terminalen, saknar avgång och är öppet.
@@ -69,10 +69,42 @@ public class IssueTests
     {
         // När och Så: att logga problemet ska kasta ett regelbrott.
         var exception = Assert.Throws<DomainException>(() =>
-            new Issue(workplaceId: 1, departureId: 3, categoryId: 2, createdById: 7, location, description, Now));
+            new Issue(workplaceId: 1, departureId: 3, categoryId: 2, createdById: 7, location, description, severity: IssueSeverity.Medium, Now));
 
         // Så: felets text pekar ut vilket fält som saknas.
         Assert.Contains(expectedField, exception.Message);
+    }
+
+    // US-1.1, första kriteriet: problemet sparas med den svårighetsgrad som valdes (S3).
+    // Alla tre nivåerna provas, så att ingen av dem byts mot en annan på vägen.
+    [Theory]
+    [InlineData(IssueSeverity.Low)]
+    [InlineData(IssueSeverity.Medium)]
+    [InlineData(IssueSeverity.High)]
+    public void Constructor_WithSeverity_KeepsTheChosenLevel(IssueSeverity severity)
+    {
+        // När: ett problem loggas med nivån.
+        var issue = new Issue(workplaceId: 1, departureId: 3, categoryId: 2, createdById: 7, "Hytt 7312", "Låset går inte att låsa", severity, Now);
+
+        // Så: problemet har just den nivån.
+        Assert.Equal(severity, issue.Severity);
+    }
+
+    // US-1.1, andra kriteriet: saknas svårighetsgraden sparas inget, och användaren får veta vad som saknas.
+    // 0 är vad som kommer in när ingen nivå har valts. 7 och -1 är tal som inte är någon nivå.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(7)]
+    [InlineData(-1)]
+    public void Constructor_MissingOrUnknownSeverity_ThrowsDomainException(int value)
+    {
+        // När och Så: att logga problemet ska kasta ett regelbrott.
+        var exception = Assert.Throws<DomainException>(() =>
+            new Issue(workplaceId: 1, departureId: 3, categoryId: 2, createdById: 7, "Hytt 7312", "Låset går inte att låsa", (IssueSeverity)value, Now));
+
+        // Så: felets text pekar ut svårighetsgraden och säger vilka nivåer som finns.
+        Assert.Contains("Svårighetsgrad", exception.Message);
+        Assert.Contains("Låg, Medel eller Hög", exception.Message);
     }
 
     // Historiken ska börja med en händelse av typen Skapad, med vem som loggade och när.
@@ -80,7 +112,7 @@ public class IssueTests
     public void Constructor_NewIssue_HasCreatedEventInHistory()
     {
         // När: Ida (användare 7) loggar ett problem.
-        var issue = new Issue(workplaceId: 1, departureId: 3, categoryId: 2, createdById: 7, "Hytt 7312", "Låset går inte att låsa", Now);
+        var issue = new Issue(workplaceId: 1, departureId: 3, categoryId: 2, createdById: 7, "Hytt 7312", "Låset går inte att låsa", severity: IssueSeverity.Medium, Now);
 
         // Så: historiken har exakt en händelse. Assert.Single kräver det och lämnar tillbaka händelsen.
         var createdEvent = Assert.Single(issue.Events);
@@ -97,7 +129,7 @@ public class IssueTests
     public void Events_ModifiedFromOutside_Throws()
     {
         // Givet: ett problem med sin första händelse.
-        var issue = new Issue(workplaceId: 1, departureId: 3, categoryId: 2, createdById: 7, "Hytt 7312", "Låset går inte att låsa", Now);
+        var issue = new Issue(workplaceId: 1, departureId: 3, categoryId: 2, createdById: 7, "Hytt 7312", "Låset går inte att låsa", severity: IssueSeverity.Medium, Now);
 
         // När: någon försöker behandla historiken som en vanlig lista som går att ändra.
         var history = (ICollection<IssueEvent>)issue.Events;
@@ -113,7 +145,7 @@ public class IssueTests
     public void AddComment_OpenIssue_AddsCommentToHistory()
     {
         // Givet: ett öppet problem som Ida (användare 7) loggade 19:10.
-        var issue = new Issue(workplaceId: 1, departureId: 3, categoryId: 2, createdById: 7, "Hytt 7312", "Låset går inte att låsa", Now);
+        var issue = new Issue(workplaceId: 1, departureId: 3, categoryId: 2, createdById: 7, "Hytt 7312", "Låset går inte att låsa", severity: IssueSeverity.Medium, Now);
         var commentedAt = Now.AddMinutes(30);
 
         // När: Omar (användare 8) kommenterar en halvtimme senare.
@@ -139,7 +171,7 @@ public class IssueTests
     public void AddComment_BlankComment_ThrowsAndAddsNothing(string blankComment)
     {
         // Givet: ett öppet problem med bara händelsen Skapad.
-        var issue = new Issue(workplaceId: 1, departureId: 3, categoryId: 2, createdById: 7, "Hytt 7312", "Låset går inte att låsa", Now);
+        var issue = new Issue(workplaceId: 1, departureId: 3, categoryId: 2, createdById: 7, "Hytt 7312", "Låset går inte att låsa", severity: IssueSeverity.Medium, Now);
 
         // När och Så: en tom kommentar kastar ett regelbrott.
         Assert.Throws<DomainException>(() => issue.AddComment(userId: 8, blankComment, Now.AddMinutes(30)));
@@ -152,7 +184,7 @@ public class IssueTests
     // Den finns för att varje test ska kunna börja med en kort rad i stället för sju argument.
     private static Issue CreateOpenIssue()
     {
-        return new Issue(workplaceId: 1, departureId: 3, categoryId: 2, createdById: 7, "Hytt 7312", "Låset går inte att låsa", Now);
+        return new Issue(workplaceId: 1, departureId: 3, categoryId: 2, createdById: 7, "Hytt 7312", "Låset går inte att låsa", severity: IssueSeverity.Medium, Now);
     }
 
     // US-1.6, första kriteriet: skiftledaren skriver "Bytte låscylinder" och väljer Åtgärdad.
@@ -294,6 +326,6 @@ public class IssueTests
 
         // När och Så: att logga problemet ska kasta ett regelbrott.
         Assert.Throws<DomainException>(() =>
-            new Issue(workplaceId: 1, departureId: 3, categoryId: 2, createdById: 7, tooLongLocation, "Text", Now));
+            new Issue(workplaceId: 1, departureId: 3, categoryId: 2, createdById: 7, tooLongLocation, "Text", severity: IssueSeverity.Medium, Now));
     }
 }

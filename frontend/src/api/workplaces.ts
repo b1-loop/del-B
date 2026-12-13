@@ -1,4 +1,5 @@
 import { api } from './client.ts'
+import type { IssueSeverity } from './issues.ts'
 
 // Anropen som gäller arbetsplatsen och dess problem, och typerna för deras svar.
 // Typerna speglar backendens WorkplaceOverview och OpenIssueItem. Ändras de där ska de ändras här.
@@ -35,6 +36,8 @@ export type OpenIssue = {
   // När problemet loggades, som text i UTC.
   createdAt: string
   isRecurring: boolean
+  // Låg, Medel eller Hög. Listan kommer redan sorterad från API:t, med Hög överst (US-1.4).
+  severity: IssueSeverity
 }
 
 // En rad i ruttansvarigs lista över arbetsplatser, från GET /api/me/workplaces.

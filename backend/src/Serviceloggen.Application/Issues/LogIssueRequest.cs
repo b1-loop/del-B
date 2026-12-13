@@ -1,6 +1,8 @@
+using Serviceloggen.Domain.Enums;
+
 namespace Serviceloggen.Application.Issues;
 
-// Det som formuläret "Logga problem" skickar in (US-1.1): kategori, plats och beskrivning.
+// Det som formuläret "Logga problem" skickar in (US-1.1): kategori, plats, beskrivning och svårighetsgrad.
 // Det är en DTO för inkommande data. Den har inga regler själv. Reglerna står i LogIssueRequestValidator.
 // Klassen ligger i Application, eftersom validatorn ligger här och måste känna till den.
 // Lägg märke till vad som INTE finns med: arbetsplats, avgång, status, tid och vem som loggar.
@@ -15,6 +17,9 @@ public record LogIssueRequest(
     string? Location,
     // Vad som är fel.
     string? Description,
+    // Hur allvarligt problemet är: "Low", "Medium" eller "High" (S3). Inget är förvalt, så användaren måste välja.
+    // "= null" gör att ett anrop utan fältet når validatorn, som svarar att svårighetsgraden saknas.
+    IssueSeverity? Severity = null,
     // Sant när användaren har sett varningen om att samma problem redan är öppet och valt "Spara ändå" (US-1.3).
     // "= false" är ett standardvärde: skickas fältet inte med gäller false, och då görs kontrollen.
     bool ConfirmDuplicate = false);

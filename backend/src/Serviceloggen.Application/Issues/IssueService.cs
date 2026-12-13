@@ -78,6 +78,8 @@ public class IssueService
             createdById: user.Id,
             request.Location!,
             request.Description!,
+            // Svårighetsgraden är användarens val (S3). Validatorn i steg 2 har redan kontrollerat att den finns.
+            request.Severity!.Value,
             utcNow);
 
         // 6. Är samma problem redan öppet? Då sparas ingenting, och användaren får se det befintliga (US-1.3).

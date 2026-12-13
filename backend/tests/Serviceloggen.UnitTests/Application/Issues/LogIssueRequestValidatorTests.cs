@@ -1,5 +1,6 @@
 using Serviceloggen.Application.Issues;
 using Serviceloggen.Domain.Entities;
+using Serviceloggen.Domain.Enums;
 
 namespace Serviceloggen.UnitTests.Application.Issues;
 
@@ -13,16 +14,16 @@ public class LogIssueRequestValidatorTests
     [Fact]
     public void Validate_CompleteRequest_HasNoErrors()
     {
-        var request = new LogIssueRequest(CategoryId: 1, "Hytt 7312", "Låset går inte att låsa.");
+        var request = new LogIssueRequest(CategoryId: 1, "Hytt 7312", "Låset går inte att låsa.", IssueSeverity.High);
 
         var result = _validator.Validate(request);
 
         Assert.True(result.IsValid);
     }
 
-    // US-1.1, andra kriteriet: saknas allt får användaren veta alla tre fälten på en gång, inte ett i taget.
+    // US-1.1, andra kriteriet: saknas allt får användaren veta alla fyra fälten på en gång, inte ett i taget.
     [Fact]
-    public void Validate_EmptyRequest_ReportsAllThreeFields()
+    public void Validate_EmptyRequest_ReportsAllFourFields()
     {
         var request = new LogIssueRequest(CategoryId: null, Location: null, Description: null);
 
@@ -30,20 +31,22 @@ public class LogIssueRequestValidatorTests
 
         Assert.False(result.IsValid);
         var messages = result.Errors.Select(error => error.ErrorMessage).ToList();
-        Assert.Equal(3, messages.Count);
+        Assert.Equal(4, messages.Count);
         Assert.Contains("Välj en kategori.", messages);
         Assert.Contains("Plats måste anges.", messages);
         Assert.Contains("Beskrivning måste anges.", messages);
+        Assert.Contains("Välj svårighetsgrad: Låg, Medel eller Hög.", messages);
     }
 
     // Varje fel pekar ut sitt fält, så att formuläret kan visa felet vid rätt fält.
     [Theory]
-    [InlineData(null, "Hytt 7312", "Beskrivning", "CategoryId")]
-    [InlineData(1, null, "Beskrivning", "Location")]
-    [InlineData(1, "Hytt 7312", null, "Description")]
-    public void Validate_OneFieldMissing_ReportsOnlyThatField(int? categoryId, string? location, string? description, string expectedField)
+    [InlineData(null, "Hytt 7312", "Beskrivning", IssueSeverity.Low, "CategoryId")]
+    [InlineData(1, null, "Beskrivning", IssueSeverity.Low, "Location")]
+    [InlineData(1, "Hytt 7312", null, IssueSeverity.Low, "Description")]
+    [InlineData(1, "Hytt 7312", "Beskrivning", null, "Severity")]
+    public void Validate_OneFieldMissing_ReportsOnlyThatField(int? categoryId, string? location, string? description, IssueSeverity? severity, string expectedField)
     {
-        var result = _validator.Validate(new LogIssueRequest(categoryId, location, description));
+        var result = _validator.Validate(new LogIssueRequest(categoryId, location, description, severity));
 
         var error = Assert.Single(result.Errors);
         Assert.Equal(expectedField, error.PropertyName);
@@ -55,18 +58,44 @@ public class LogIssueRequestValidatorTests
     [InlineData("   ")]
     public void Validate_BlankLocationAndDescription_ReportsBoth(string blank)
     {
-        var result = _validator.Validate(new LogIssueRequest(1, blank, blank));
+        var result = _validator.Validate(new LogIssueRequest(1, blank, blank, IssueSeverity.Low));
 
         var fields = result.Errors.Select(error => error.PropertyName).ToList();
         Assert.Equal(new[] { "Location", "Description" }, fields);
+    }
+
+    // S3: var och en av de tre nivåerna godkänns.
+    [Theory]
+    [InlineData(IssueSeverity.Low)]
+    [InlineData(IssueSeverity.Medium)]
+    [InlineData(IssueSeverity.High)]
+    public void Validate_EachSeverityLevel_IsAccepted(IssueSeverity severity)
+    {
+        var result = _validator.Validate(new LogIssueRequest(1, "Hytt 7312", "Låset går inte att låsa.", severity));
+
+        Assert.True(result.IsValid);
+    }
+
+    // Ett tal som inte är någon nivå ger ett enda fel, med samma text som när nivån saknas.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(4)]
+    [InlineData(-1)]
+    public void Validate_NumberThatIsNoLevel_ReportsSeverityOnce(int value)
+    {
+        var result = _validator.Validate(new LogIssueRequest(1, "Hytt 7312", "Låset går inte att låsa.", (IssueSeverity)value));
+
+        var error = Assert.Single(result.Errors);
+        Assert.Equal("Severity", error.PropertyName);
+        Assert.Equal("Välj svårighetsgrad: Låg, Medel eller Hög.", error.ErrorMessage);
     }
 
     // Gränsen för längden: exakt maxlängden går bra, ett tecken till gör det inte.
     [Fact]
     public void Validate_TextsAtTheLimit_AreAcceptedAndOneCharacterMoreIsNot()
     {
-        var atLimit = new LogIssueRequest(1, new string('a', Issue.MaxLocationLength), new string('b', Issue.MaxDescriptionLength));
-        var tooLong = new LogIssueRequest(1, new string('a', Issue.MaxLocationLength + 1), new string('b', Issue.MaxDescriptionLength + 1));
+        var atLimit = new LogIssueRequest(1, new string('a', Issue.MaxLocationLength), new string('b', Issue.MaxDescriptionLength), IssueSeverity.Low);
+        var tooLong = new LogIssueRequest(1, new string('a', Issue.MaxLocationLength + 1), new string('b', Issue.MaxDescriptionLength + 1), IssueSeverity.Low);
 
         Assert.True(_validator.Validate(atLimit).IsValid);
 

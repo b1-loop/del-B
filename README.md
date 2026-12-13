@@ -11,7 +11,7 @@ Serviceloggen är en mobilanpassad webbapp där personalen loggar service- och k
 | **GitHub Project** | https://github.com/users/b1-loop/projects/15 |
 | **Driftsatt app** | https://serviceloggen-web.onrender.com |
 | **Testkonton** | [Se nedan](#testkonton) |
-| **Demovideo** | Läggs till |
+| **Demovideo** | https://github.com/b1-loop/del-B/releases/tag/v1.0 (filen `demo.mp4` under Assets) |
 | **Vad som är byggt** | [Se nedan](#vad-som-är-byggt) |
 | **Säkerhetsgenomgång** | [`docs/sakerhet`](docs/sakerhet/README.md) |
 | **Reflektion** | [`docs/reflektion`](docs/reflektion/README.md) |

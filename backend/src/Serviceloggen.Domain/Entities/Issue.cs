@@ -95,14 +95,7 @@ public class Issue
         Location = RequireText(location, "Plats", MaxLocationLength);
         Description = RequireText(description, "Beskrivning", MaxDescriptionLength);
 
-        // Svårighetsgraden måste vara en av de tre nivåerna. Enum.IsDefined svarar nej på 0,
-        // som är vad som kommer in när ingen nivå har valts, och på tal som 7 som inte är någon nivå.
-        if (!Enum.IsDefined(severity))
-        {
-            throw new DomainException("Svårighetsgrad måste anges: Låg, Medel eller Hög.");
-        }
-
-        Severity = severity;
+        Severity = RequireSeverity(severity);
 
         // Tiden måste vara i UTC, så att lokal tid aldrig sparas av misstag.
         if (createdAt.Kind != DateTimeKind.Utc)
@@ -127,10 +120,17 @@ public class Issue
     // Markerar problemet som återkommande (KF-6).
     // Om det är återkommande avgörs utanför den här klassen, eftersom det kräver en sökning
     // bland tidigare problem i databasen, och domänen känner inte till någon databas.
-    // Det finns medvetet ingen metod som tar bort markeringen: att felet har funnits förut slutar inte vara sant.
     public void MarkAsRecurring()
     {
         IsRecurring = true;
+    }
+
+    // Tar bort markeringen. Den används bara när kategorin eller platsen har rättats (US-1.8, tredje kriteriet):
+    // då gällde markeringen en plats som problemet aldrig hörde till. I övrigt tas en markering aldrig bort,
+    // eftersom det inte slutar vara sant att felet har funnits förut.
+    public void UnmarkAsRecurring()
+    {
+        IsRecurring = false;
     }
 
     // Så många dagar bakåt som räknas när vi avgör om ett problem är återkommande (KF-6).
@@ -185,6 +185,62 @@ public class Issue
         Version++;
     }
 
+    // Rättar kategori, plats, svårighetsgrad och beskrivning på ett öppet problem (US-1.8).
+    // Det som stod förut sparas i historiken, så att en rättning aldrig tar bort något (MB-7).
+    // Metoden svarar true om något ändrades, och false om allt redan stod som det skulle.
+    // Vem som får rätta (den som loggade, under samma skift, eller skiftledaren) kontrolleras
+    // i Application innan anropet kommer hit, eftersom det kräver uppslag i databasen.
+    public bool Correct(int userId, int categoryId, string location, string description, IssueSeverity severity, DateTime at)
+    {
+        // Ett stängt problem ligger i arkivet och kan inte rättas av någon, inte heller av skiftledaren.
+        if (Status != IssueStatus.Open)
+        {
+            throw new DomainException("Problemet är stängt och kan inte rättas.");
+        }
+
+        // Samma regler som när problemet loggades: inget fält får tömmas (US-1.8, fjärde kriteriet).
+        var newLocation = RequireText(location, "Plats", MaxLocationLength);
+        var newDescription = RequireText(description, "Beskrivning", MaxDescriptionLength);
+        var newSeverity = RequireSeverity(severity);
+
+        if (at.Kind != DateTimeKind.Utc)
+        {
+            throw new ArgumentException("Tiden för rättningen måste anges i UTC.", nameof(at));
+        }
+
+        // Vilka fält ändrades? Jämförelsen görs efter att texterna har rensats,
+        // så att ett extra mellanslag i slutet inte räknas som en ändring.
+        var categoryChanged = categoryId != CategoryId;
+        var locationChanged = newLocation != Location;
+        var severityChanged = newSeverity != Severity;
+        var descriptionChanged = newDescription != Description;
+
+        // Ändrades ingenting sparas ingenting, och historiken får ingen tom rad (UC-9, flöde 4a).
+        if (!categoryChanged && !locationChanged && !severityChanged && !descriptionChanged)
+        {
+            return false;
+        }
+
+        // Händelsen skapas före ändringen, medan de gamla värdena fortfarande står kvar.
+        // "villkor ? a : b" betyder "a om villkoret är sant, annars b". Ett fält som inte ändrades får null.
+        _events.Add(IssueEvent.Correction(
+            userId,
+            at,
+            categoryChanged ? CategoryId : null,
+            locationChanged ? Location : null,
+            severityChanged ? Severity : null,
+            descriptionChanged ? Description : null));
+
+        CategoryId = categoryId;
+        Location = newLocation;
+        Severity = newSeverity;
+        Description = newDescription;
+
+        // Ny version, så att någon som tittar på den gamla bilden inte kan stänga eller rätta ovanpå (UC-9, flöde 4c).
+        Version++;
+        return true;
+    }
+
     // Stänger problemet och sparar vad som gjordes (US-1.6, KF-5).
     // Att den som stänger är skiftledare kontrolleras i API:t, innan anropet kommer hit (MB-1).
     public void Close(int userId, IssueStatus toStatus, string comment, DateTime at)
@@ -222,6 +278,19 @@ public class Issue
         ClosedAt = at;
         _events.Add(new IssueEvent(userId, IssueEventType.Closed, toStatus, trimmedComment, at));
         Version++;
+    }
+
+    // Hjälpmetod som kontrollerar svårighetsgraden. Den används både när ett problem loggas och när det rättas.
+    // Enum.IsDefined svarar nej på 0, som är vad som kommer in när ingen nivå har valts,
+    // och på tal som 7 som inte är någon nivå.
+    private static IssueSeverity RequireSeverity(IssueSeverity severity)
+    {
+        if (!Enum.IsDefined(severity))
+        {
+            throw new DomainException("Svårighetsgrad måste anges: Låg, Medel eller Hög.");
+        }
+
+        return severity;
     }
 
     // Hjälpmetod som kontrollerar en text som användaren har skrivit och lämnar tillbaka den rensad.

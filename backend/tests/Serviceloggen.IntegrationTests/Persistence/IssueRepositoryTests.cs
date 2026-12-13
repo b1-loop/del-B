@@ -143,6 +143,124 @@ public class IssueRepositoryTests
         Assert.Equal(DateTimeKind.Utc, cabin.CreatedAt.Kind);
     }
 
+    // US-1.8 och MB-7: en rättning sparas i databasen tillsammans med det som stod förut,
+    // och går att läsa tillbaka. Testet bevisar att migreringen och konfigurationen stämmer med entiteten.
+    [Fact]
+    public async Task SaveChanges_CorrectedIssue_StoresNewValuesAndWhatStoodBefore()
+    {
+        var loggedAt = DateTime.UtcNow.AddMinutes(-30);
+        var correctedAt = DateTime.UtcNow;
+        int issueId, firstCategoryId, secondCategoryId, userId;
+
+        // Givet: ett problem som rättas på alla fyra fälten och sparas. Det ligger på en egen rutt och en egen terminal,
+        // eftersom andra tester räknar problemen på seed-datans arbetsplatser.
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var issues = scope.ServiceProvider.GetRequiredService<IIssueRepository>();
+            var route = new Route($"Testrutt Rättning {Guid.NewGuid():N}");
+            db.Routes.Add(route);
+            await db.SaveChangesAsync();
+            var terminal = new Workplace(route.Id, WorkplaceType.Terminal, "Terminal Testrättning");
+            db.Workplaces.Add(terminal);
+            await db.SaveChangesAsync();
+            var terminalId = terminal.Id;
+
+            var categoryIds = await db.Categories.OrderBy(category => category.Id).Select(category => category.Id).Take(2).ToListAsync();
+            firstCategoryId = categoryIds[0];
+            secondCategoryId = categoryIds[1];
+            userId = await db.Users.Select(user => user.Id).FirstAsync();
+
+            var issue = new Issue(terminalId, departureId: null, firstCategoryId, userId, "Rättningsprov gate 41", "Fel text från början.", IssueSeverity.Low, loggedAt);
+            await issues.AddAsync(issue);
+            await issues.SaveChangesAsync();
+
+            issue.Correct(userId, secondCategoryId, "Rättningsprov gate 14", "Rätt text efter rättningen.", IssueSeverity.High, correctedAt);
+            await issues.SaveChangesAsync();
+            issueId = issue.Id;
+        }
+
+        // När: problemet läses i ett nytt scope, alltså direkt ur databasen och inte ur minnet.
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var saved = await db.Issues.Include(issue => issue.Events).SingleAsync(issue => issue.Id == issueId);
+
+            // Så: de nya värdena står på problemet.
+            Assert.Equal(secondCategoryId, saved.CategoryId);
+            Assert.Equal("Rättningsprov gate 14", saved.Location);
+            Assert.Equal("Rätt text efter rättningen.", saved.Description);
+            Assert.Equal(IssueSeverity.High, saved.Severity);
+            Assert.Equal(2, saved.Version);
+
+            // Och: historiken har rättningen, med det som stod förut.
+            var correction = Assert.Single(saved.Events, issueEvent => issueEvent.Type == IssueEventType.Corrected);
+            Assert.Equal(userId, correction.UserId);
+            Assert.Equal(firstCategoryId, correction.PreviousCategoryId);
+            Assert.Equal("Rättningsprov gate 41", correction.PreviousLocation);
+            Assert.Equal("Fel text från början.", correction.PreviousDescription);
+            Assert.Equal(IssueSeverity.Low, correction.PreviousSeverity);
+
+            // Och: händelsen Skapad har inga tidigare värden. Kolumnerna är tomma för den.
+            var created = Assert.Single(saved.Events, issueEvent => issueEvent.Type == IssueEventType.Created);
+            Assert.Null(created.PreviousCategoryId);
+            Assert.Null(created.PreviousLocation);
+            Assert.Null(created.PreviousSeverity);
+            Assert.Null(created.PreviousDescription);
+
+            // Och: nivån är sparad som text i kolumnen, inte som ett tal.
+            var stored = await db.Database.SqlQuery<string>($"""SELECT "PreviousSeverity" AS "Value" FROM "IssueEvents" WHERE "IssueId" = {issueId} AND "Type" = 'Corrected'""").SingleAsync();
+            Assert.Equal("Low", stored);
+        }
+    }
+
+    // US-1.8, tredje kriteriet: frågan som omräkningen använder lämnar andra problems platser
+    // men aldrig problemets egen, och håller sig till arbetsplatsen, kategorin och tiderna.
+    [Fact]
+    public async Task GetOtherLocationsLoggedBetween_LeavesOutTheIssueItselfAndEverythingOutsideTheWindow()
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var issues = scope.ServiceProvider.GetRequiredService<IIssueRepository>();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        // Givet: en egen rutt med två arbetsplatser, som inga andra tester loggar på.
+        var route = new Route($"Testrutt Omräkning {Guid.NewGuid():N}");
+        db.Routes.Add(route);
+        await db.SaveChangesAsync();
+        var ship = new Workplace(route.Id, WorkplaceType.Ship, "M/S Testomräkning");
+        var terminal = new Workplace(route.Id, WorkplaceType.Terminal, "Terminal Testomräkning");
+        db.Workplaces.AddRange(ship, terminal);
+        await db.SaveChangesAsync();
+
+        var categoryIds = await db.Categories.OrderBy(category => category.Id).Select(category => category.Id).Take(2).ToListAsync();
+        var userId = await db.Users.Select(user => user.Id).FirstAsync();
+        var loggedAt = DateTime.UtcNow.AddHours(-1);
+        var from = loggedAt.AddDays(-Issue.RecurrenceWindowDays);
+
+        Issue Create(Workplace workplace, int categoryId, string location, DateTime at) =>
+            new(workplace.Id, departureId: null, categoryId, userId, location, "Testbeskrivning.", IssueSeverity.Medium, at);
+
+        var corrected = Create(ship, categoryIds[0], "Eget", loggedAt);
+        db.Issues.AddRange(
+            corrected,
+            Create(ship, categoryIds[0], "Inom fönstret", loggedAt.AddDays(-3)),
+            Create(ship, categoryIds[0], "För gammalt", from.AddMinutes(-1)),
+            Create(ship, categoryIds[0], "Loggat efteråt", loggedAt.AddMinutes(5)),
+            Create(ship, categoryIds[1], "Annan kategori", loggedAt.AddDays(-3)),
+            Create(terminal, categoryIds[0], "Annan arbetsplats", loggedAt.AddDays(-3)));
+        await db.SaveChangesAsync();
+
+        // När: frågan ställs för problemet "Eget".
+        var locations = await issues.GetOtherLocationsLoggedBetweenAsync(ship.Id, categoryIds[0], from, loggedAt, corrected.Id);
+
+        // Så: bara det andra problemet inom fönstret kommer med.
+        Assert.Equal(new[] { "Inom fönstret" }, locations);
+
+        // Och: utan undantaget hade problemet hittat sig självt. Det visar att villkoret behövs.
+        var withItself = await issues.GetLocationsLoggedBetweenAsync(ship.Id, categoryIds[0], from, loggedAt);
+        Assert.Contains("Eget", withItself);
+    }
+
     // US-1.4, tredje kriteriet: ett stängt problem syns inte bland de öppna.
     [Fact]
     public async Task GetOpenByWorkplace_Ship_LeavesOutClosedIssues()

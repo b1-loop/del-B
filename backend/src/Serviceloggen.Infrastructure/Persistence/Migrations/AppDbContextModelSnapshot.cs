@@ -232,6 +232,21 @@ namespace Serviceloggen.Infrastructure.Persistence.Migrations
                     b.Property<int>("IssueId")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("PreviousCategoryId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PreviousDescription")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("PreviousLocation")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("PreviousSeverity")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
                     b.Property<string>("ToStatus")
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
@@ -247,6 +262,8 @@ namespace Serviceloggen.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("IssueId");
+
+                    b.HasIndex("PreviousCategoryId");
 
                     b.HasIndex("UserId");
 
@@ -523,6 +540,11 @@ namespace Serviceloggen.Infrastructure.Persistence.Migrations
                         .HasForeignKey("IssueId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Serviceloggen.Domain.Entities.Category", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousCategoryId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Serviceloggen.Domain.Entities.User", null)
                         .WithMany()

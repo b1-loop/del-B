@@ -46,6 +46,19 @@ public class ShiftRepository : IShiftRepository
         return await _db.Shifts.AsNoTracking().SingleOrDefaultAsync(shift => shift.Id == shiftId);
     }
 
+    // Hämtar skiftet som pågick på arbetsplatsen vid tidpunkten, eller null om inget pågick då.
+    // Villkoret är samma regel som Shift.IsOngoingAt: från och med starten fram till, men inte med, slutet.
+    public async Task<Shift?> GetAtAsync(int workplaceId, DateTime atUtc)
+    {
+        return await _db.Shifts
+            .AsNoTracking()
+            .Where(shift => shift.WorkplaceId == workplaceId && shift.StartsAt <= atUtc && atUtc < shift.EndsAt)
+            // En arbetsplats ska inte ha två skift samtidigt. Skulle datan ändå ha det väljs det som började först,
+            // så att svaret blir detsamma varje gång.
+            .OrderBy(shift => shift.StartsAt)
+            .FirstOrDefaultAsync();
+    }
+
     // Hämtar id för nästa skift på arbetsplatsen, eller null om inget är inlagt.
     public async Task<int?> GetNextShiftIdAsync(int workplaceId, DateTime fromUtc)
     {

@@ -19,17 +19,24 @@ public class IssueService
     private readonly IWorkplaceRepository _workplaces;
     private readonly ICategoryRepository _categories;
     private readonly IValidator<LogIssueRequest> _logIssueValidator;
+    private readonly IShiftRepository _shifts;
+    private readonly IValidator<CorrectIssueRequest> _correctIssueValidator;
 
     // Det klassen behöver kommer in genom konstruktorn (dependency injection):
     // kontrakten för problem, arbetsplatser och kategorier, regeln för vem som får se och ändra,
     // och validatorn för formuläret "Logga problem". IValidator<T> är FluentValidations kontrakt för en validator.
+    // Rättningen (US-1.8) behöver dessutom kontraktet för skift, för regeln "samma skift", och sin egen validator.
     public IssueService(
         IIssueRepository issues,
         WorkplaceAccess access,
         IWorkplaceRepository workplaces,
         ICategoryRepository categories,
-        IValidator<LogIssueRequest> logIssueValidator)
+        IValidator<LogIssueRequest> logIssueValidator,
+        IShiftRepository shifts,
+        IValidator<CorrectIssueRequest> correctIssueValidator)
     {
+        _shifts = shifts;
+        _correctIssueValidator = correctIssueValidator;
         _issues = issues;
         _access = access;
         _workplaces = workplaces;
@@ -167,7 +174,7 @@ public class IssueService
     // Hämtar ett problem med sin historik (wireframe V4).
     // Kastar ForbiddenException om problemet hör till en arbetsplats som användaren inte får se,
     // eller om det inte finns alls (MB-3).
-    public async Task<IssueDetails> GetIssueAsync(CurrentUser user, int issueId)
+    public async Task<IssueDetails> GetIssueAsync(CurrentUser user, int issueId, DateTime utcNow)
     {
         // Här måste problemet hämtas först: det är problemet som säger vilken arbetsplats det hör till.
         // Det hämtade lämnas inte ut förrän kontrollen nedanför har gått igenom.
@@ -185,6 +192,13 @@ public class IssueService
         {
             throw new ForbiddenException(IssueNotAllowed);
         }
+
+        // Får användaren rätta problemet just nu (US-1.8)? Svaret följer med, så att appen vet om knappen "Rätta"
+        // ska visas. Regeln är densamma som när rättningen skickas in, plus att problemet måste vara öppet.
+        // "&&" stannar vid det första nejet, så för ett stängt problem ställs ingen fråga om skift.
+        var canCorrect = issue.Status == IssueStatus.Open
+            && await CanCorrectAsync(user, issue.WorkplaceId, issue.CreatedById, issue.CreatedAt, utcNow);
+        issue = issue with { CanCorrect = canCorrect };
 
         // Ett problem som inte är återkommande har loggats en gång, och då behövs ingen fråga till databasen.
         if (!issue.IsRecurring)
@@ -274,5 +288,118 @@ public class IssueService
         // 6. Först här sparas stängningen. Har någon hunnit ändra problemet mellan steg 1 och nu
         //    upptäcker databasen det, och repositoryt kastar ConflictException.
         await _issues.SaveChangesAsync();
+    }
+
+    // Samma text oavsett om problemet saknas, hör till en annan arbetsplats, loggades av någon annan
+    // eller under ett tidigare skift. Svaret avslöjar alltså inte vilka problem som finns (MB-3, MB-7).
+    private const string CorrectNotAllowed = "Du har inte behörighet att rätta det här problemet.";
+
+    // Rättar kategori, plats, svårighetsgrad och beskrivning på ett öppet problem (US-1.8, UC-9).
+    // Personalen får rätta sitt eget problem så länge skiftet det loggades under pågår.
+    // Skiftledaren får rätta alla öppna problem på sin arbetsplats. Alla andra nekas (MB-7).
+    public async Task CorrectIssueAsync(CurrentUser user, int issueId, CorrectIssueRequest request, DateTime utcNow)
+    {
+        // 1. Hämta problemet. Det är problemet som säger vilken arbetsplats det hör till och vem som loggade det.
+        var issue = await _issues.GetByIdAsync(issueId);
+
+        // 2. Får användaren rätta just det här problemet? Kontrollen görs före allt annat,
+        //    så att den som nekas inte får veta om resten av anropet var giltigt.
+        if (issue is null || !await CanCorrectAsync(user, issue.WorkplaceId, issue.CreatedById, issue.CreatedAt, utcNow))
+        {
+            throw new ForbiddenException(CorrectNotAllowed);
+        }
+
+        // 3. Är anropet komplett? Saknas något fält får användaren hela listan av fel (US-1.8, fjärde kriteriet).
+        await _correctIssueValidator.ValidateAndThrowAsync(request);
+
+        // 4. Tittade användaren på det senaste läget? Samma kontroll som när ett problem stängs (UC-9, flöde 4c).
+        if (request.Version is null)
+        {
+            throw new DomainException("Anropet saknar problemets version.");
+        }
+
+        if (request.Version != issue.Version)
+        {
+            throw new ConflictException(IssueHasChanged);
+        }
+
+        // 5. Finns kategorin? Ett påhittat id ska ge ett begripligt fel och inte ett databasfel.
+        var categoryId = request.CategoryId!.Value;
+        if (!await _categories.ExistsAsync(categoryId))
+        {
+            throw new DomainException("Välj en kategori som finns i listan.");
+        }
+
+        // 6. Rätta. Reglerna finns i Issue: ett stängt problem ger DomainException, och det som stod förut
+        //    sparas i historiken. Vem som rättar kommer från token och tiden från servern.
+        //    Kategorin och platsen som stod förut sparas undan här, för steg 8.
+        var categoryBefore = issue.CategoryId;
+        var locationBefore = issue.Location;
+        var changed = issue.Correct(user.Id, categoryId, request.Location!, request.Description!, request.Severity!.Value, utcNow);
+
+        // 7. Ändrades ingenting sparas ingenting (UC-9, flöde 4a). "return" avslutar metoden här.
+        if (!changed)
+        {
+            return;
+        }
+
+        // 8. Rättades kategorin eller platsen räknas det om ifall problemet är återkommande (US-1.8, tredje kriteriet).
+        //    En rättad svårighetsgrad eller beskrivning ändrar inte var problemet finns, och då behövs ingen fråga.
+        if (issue.CategoryId != categoryBefore || issue.Location != locationBefore)
+        {
+            await RecalculateRecurringAsync(issue);
+        }
+
+        // 9. Först här sparas rättningen, tillsammans med markeringen om den ändrades.
+        await _issues.SaveChangesAsync();
+    }
+
+    // Räknar om ifall ett rättat problem är återkommande (KF-6), med problemets nya kategori och plats.
+    // Fönstret är detsamma som om problemet hade loggats rätt från början: 30 dagar bakåt från när det loggades.
+    // Det som loggades senare räknas inte, och problemet räknar inte med sig självt.
+    // Bara det rättade problemet räknas om. Andra problem behåller sin markering (beslut i docs/beslut.md).
+    private async Task RecalculateRecurringAsync(Issue issue)
+    {
+        var from = issue.CreatedAt.AddDays(-Issue.RecurrenceWindowDays);
+        var otherLocations = await _issues.GetOtherLocationsLoggedBetweenAsync(issue.WorkplaceId, issue.CategoryId, from, issue.CreatedAt, issue.Id);
+
+        // Om någon av platserna är samma plats avgör Issue, som vet att "hytt  7312" och "Hytt 7312" är samma.
+        if (otherLocations.Any(issue.IsAtSameLocationAs))
+        {
+            issue.MarkAsRecurring();
+        }
+        else
+        {
+            issue.UnmarkAsRecurring();
+        }
+    }
+
+    // Avgör om användaren får rätta ett problem, enligt behörighetsmatrisen i Del A (S6).
+    // Reglerna prövas från den billigaste till den dyraste: först det som står i token,
+    // sist det som kräver en fråga till databasen.
+    private async Task<bool> CanCorrectAsync(CurrentUser user, int workplaceId, int createdById, DateTime createdAt, DateTime utcNow)
+    {
+        // Bara personal och skiftledare på problemets arbetsplats. Ruttansvarig och admin nekas här.
+        if (!_access.CanChange(user, workplaceId))
+        {
+            return false;
+        }
+
+        // Skiftledaren får rätta alla problem på sin arbetsplats, oavsett vem som loggade och under vilket skift.
+        if (user.Role == UserRole.ShiftLeader)
+        {
+            return true;
+        }
+
+        // Personalen får bara rätta det hen själv har loggat.
+        if (createdById != user.Id)
+        {
+            return false;
+        }
+
+        // "Samma skift": skiftet som pågick på arbetsplatsen när problemet loggades ska fortfarande pågå.
+        // Loggades problemet när inget skift pågick finns inget skift att jämföra med, och då blir det nej.
+        var shiftWhenLogged = await _shifts.GetAtAsync(workplaceId, createdAt);
+        return shiftWhenLogged is not null && shiftWhenLogged.IsOngoingAt(utcNow);
     }
 }

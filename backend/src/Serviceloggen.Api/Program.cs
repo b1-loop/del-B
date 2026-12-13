@@ -87,6 +87,9 @@ builder.Services.AddScoped<AdminUserService>();
 // i stället för med ett tilläggspaket som letar upp alla validatorer automatiskt.
 builder.Services.AddScoped<IValidator<LogIssueRequest>, LogIssueRequestValidator>();
 
+// Validatorn för formuläret "Rätta problem" (US-1.8). Den registreras på samma sätt.
+builder.Services.AddScoped<IValidator<CorrectIssueRequest>, CorrectIssueRequestValidator>();
+
 // Autentisering: talar om hur API:t tar reda på vem som anropar. "JwtBearer" betyder att token
 // skickas i rubriken "Authorization: Bearer <token>" i varje anrop.
 builder.Services

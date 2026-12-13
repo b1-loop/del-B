@@ -7,7 +7,7 @@ namespace Serviceloggen.Api.Controllers;
 
 // Tar emot anrop som gäller ett enskilt problem.
 // Controllern är tunn, som de andra: den tar reda på vem som anropar, lämnar över till IssueService
-// och skickar tillbaka svaret. Vem som får läsa, kommentera och stänga avgörs i IssueService, inte här.
+// och skickar tillbaka svaret. Vem som får läsa, kommentera, rätta och stänga avgörs i IssueService, inte här.
 // Klassen har inget [AllowAnonymous], så alla anrop kräver en giltig token (FallbackPolicy i Program.cs).
 // Det finns ingen metod för DELETE, och det ska det inte göra: inget problem raderas (KF-4).
 [ApiController]
@@ -30,7 +30,7 @@ public class IssuesController : ControllerBase
     public async Task<IActionResult> GetIssue(int id)
     {
         // Vem som anropar kommer från token. Det enda användaren väljer själv är id i adressen.
-        var issue = await _issueService.GetIssueAsync(User.ToCurrentUser(), id);
+        var issue = await _issueService.GetIssueAsync(User.ToCurrentUser(), id, DateTime.UtcNow);
 
         // Hit kommer vi bara om kontrollen gick igenom. Vid nej har IssueService kastat ForbiddenException,
         // som ApiExceptionHandler gör om till 403.
@@ -65,6 +65,24 @@ public class IssuesController : ControllerBase
     {
         // Vem som kommenterar kommer från token och tiden från serverns klocka, aldrig från anropet.
         await _issueService.AddCommentAsync(User.ToCurrentUser(), id, request, DateTime.UtcNow);
+
+        return NoContent();
+    }
+
+    // PUT /api/issues/{id}
+    // Rättar kategori, plats, svårighetsgrad och beskrivning på ett öppet problem (US-1.8).
+    // PUT betyder "ersätt det som står med det här": anropet har alltid alla fyra fälten.
+    // Svarar 204 när rättningen är sparad, och också när inget behövde ändras.
+    // Svarar 403 om användaren inte får rätta problemet: det loggades av någon annan eller under ett tidigare skift,
+    // det hör till en annan arbetsplats, rollen är fel eller problemet finns inte (MB-7, MB-3).
+    // Svarar 400 om ett fält saknas eller problemet är stängt.
+    // Svarar 409 om problemet har ändrats sedan användaren hämtade det. Svarar 401 utan giltig token.
+    // Det som stod förut sparas i historiken. Det går inte att rätta utan spår.
+    [HttpPut("{id:int}")]
+    public async Task<IActionResult> CorrectIssue(int id, CorrectIssueRequest request)
+    {
+        // Vem som rättar kommer från token och tiden från serverns klocka, aldrig från anropet.
+        await _issueService.CorrectIssueAsync(User.ToCurrentUser(), id, request, DateTime.UtcNow);
 
         return NoContent();
     }

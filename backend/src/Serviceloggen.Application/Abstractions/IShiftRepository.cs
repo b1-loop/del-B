@@ -21,4 +21,8 @@ public interface IShiftRepository
     // Hämtar id för nästa skift på arbetsplatsen: det skift som börjar tidigast vid eller efter den angivna tidpunkten.
     // Svaret är null om inget sådant skift är inlagt (UC-3, felflöde 5a).
     Task<int?> GetNextShiftIdAsync(int workplaceId, DateTime fromUtc);
+
+    // Hämtar skiftet som pågick på arbetsplatsen vid en viss tidpunkt, eller null om inget skift pågick då.
+    // Det används för regeln "samma skift" när någon rättar sitt eget problem (US-1.8, MB-7).
+    Task<Shift?> GetAtAsync(int workplaceId, DateTime atUtc);
 }

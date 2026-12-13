@@ -317,6 +317,172 @@ public class IssueTests
         Assert.Single(issue.Events);
     }
 
+    // US-1.8, tredje kriteriet: märket kan tas bort igen, och det ändrar varken statusen, historiken eller versionen.
+    [Fact]
+    public void UnmarkAsRecurring_RecurringIssue_ClearsFlagAndChangesNothingElse()
+    {
+        var issue = CreateOpenIssue();
+        issue.MarkAsRecurring();
+
+        issue.UnmarkAsRecurring();
+
+        Assert.False(issue.IsRecurring);
+        Assert.Equal(IssueStatus.Open, issue.Status);
+        Assert.Single(issue.Events);
+        Assert.Equal(1, issue.Version);
+    }
+
+    // Ett problem att rätta i testerna nedanför: Ida (7) loggar fel hyttnummer i kategori 2 med Låg.
+    private static Issue CreateIssueToCorrect()
+    {
+        return new Issue(workplaceId: 1, departureId: 3, categoryId: 2, createdById: 7, "Hytt 7321", "Låset går inte att låsa", IssueSeverity.Low, Now);
+    }
+
+    // US-1.8, första kriteriet: de nya uppgifterna gäller, och historiken visar vem som rättade,
+    // när, och vad som stod förut. MB-7, femte punkten: det går inte att rätta utan spår.
+    [Fact]
+    public void Correct_AllFourFieldsChanged_SetsNewValuesAndKeepsTheOldInHistory()
+    {
+        var issue = CreateIssueToCorrect();
+        var at = Now.AddMinutes(20);
+
+        // När: Ida rättar alla fyra fälten.
+        var changed = issue.Correct(userId: 7, categoryId: 4, "Hytt 7312", "Låset går inte att låsa inifrån", IssueSeverity.High, at);
+
+        // Så: de nya uppgifterna står på problemet.
+        Assert.True(changed);
+        Assert.Equal(4, issue.CategoryId);
+        Assert.Equal("Hytt 7312", issue.Location);
+        Assert.Equal("Låset går inte att låsa inifrån", issue.Description);
+        Assert.Equal(IssueSeverity.High, issue.Severity);
+
+        // Och: historiken har en ny rad med det som stod förut.
+        Assert.Equal(2, issue.Events.Count);
+        var correction = issue.Events.Last();
+        Assert.Equal(IssueEventType.Corrected, correction.Type);
+        Assert.Equal(7, correction.UserId);
+        Assert.Equal(at, correction.At);
+        Assert.Equal(2, correction.PreviousCategoryId);
+        Assert.Equal("Hytt 7321", correction.PreviousLocation);
+        Assert.Equal("Låset går inte att låsa", correction.PreviousDescription);
+        Assert.Equal(IssueSeverity.Low, correction.PreviousSeverity);
+
+        // Och: problemet är fortfarande öppet, med samma avsändare och samma tid.
+        Assert.Equal(IssueStatus.Open, issue.Status);
+        Assert.Null(correction.ToStatus);
+        Assert.Equal(7, issue.CreatedById);
+        Assert.Equal(Now, issue.CreatedAt);
+    }
+
+    // Bara det som ändrades sparas som "stod förut". De andra fälten är tomma i händelsen.
+    [Fact]
+    public void Correct_OnlyLocationChanged_StoresOnlyThePreviousLocation()
+    {
+        var issue = CreateIssueToCorrect();
+
+        issue.Correct(userId: 7, categoryId: 2, "Hytt 7312", "Låset går inte att låsa", IssueSeverity.Low, Now.AddMinutes(5));
+
+        var correction = issue.Events.Last();
+        Assert.Equal("Hytt 7321", correction.PreviousLocation);
+        Assert.Null(correction.PreviousCategoryId);
+        Assert.Null(correction.PreviousSeverity);
+        Assert.Null(correction.PreviousDescription);
+    }
+
+    // UC-9, flöde 4a: sparas inget nytt läggs ingen händelse till, och versionen är densamma.
+    // Mellanslag runt texten räknas inte som en ändring.
+    [Fact]
+    public void Correct_NothingChanged_ReturnsFalseAndAddsNoEvent()
+    {
+        var issue = CreateIssueToCorrect();
+
+        var changed = issue.Correct(userId: 7, categoryId: 2, "  Hytt 7321 ", "Låset går inte att låsa  ", IssueSeverity.Low, Now.AddMinutes(5));
+
+        Assert.False(changed);
+        Assert.Single(issue.Events);
+        Assert.Equal(1, issue.Version);
+    }
+
+    // UC-9, flöde 4c: en rättning ger en ny version, så att någon med den gamla bilden får 409.
+    [Fact]
+    public void Correct_SomethingChanged_RaisesVersion()
+    {
+        var issue = CreateIssueToCorrect();
+
+        issue.Correct(userId: 7, categoryId: 2, "Hytt 7312", "Låset går inte att låsa", IssueSeverity.Low, Now.AddMinutes(5));
+
+        Assert.Equal(2, issue.Version);
+    }
+
+    // MB-7, tredje punkten: ett stängt problem kan inte rättas, och det är oförändrat efteråt.
+    [Theory]
+    [InlineData(IssueStatus.Resolved)]
+    [InlineData(IssueStatus.CannotBeResolvedOnBoard)]
+    public void Correct_ClosedIssue_ThrowsAndChangesNothing(IssueStatus closedAs)
+    {
+        var issue = CreateIssueToCorrect();
+        issue.Close(userId: 8, closedAs, "Låset byttes.", Now.AddHours(1));
+
+        Assert.Throws<DomainException>(() =>
+            issue.Correct(userId: 8, categoryId: 4, "Hytt 9999", "Något helt annat", IssueSeverity.High, Now.AddHours(2)));
+
+        Assert.Equal(2, issue.CategoryId);
+        Assert.Equal("Hytt 7321", issue.Location);
+        Assert.Equal("Låset går inte att låsa", issue.Description);
+        Assert.Equal(IssueSeverity.Low, issue.Severity);
+        Assert.Equal(2, issue.Events.Count);
+        Assert.Equal(2, issue.Version);
+    }
+
+    // US-1.8, fjärde kriteriet: töms plats eller beskrivning sparas inget.
+    [Theory]
+    [InlineData("", "Låset går inte att låsa")]
+    [InlineData("   ", "Låset går inte att låsa")]
+    [InlineData("Hytt 7312", "")]
+    [InlineData("Hytt 7312", "   ")]
+    public void Correct_EmptyText_ThrowsAndChangesNothing(string location, string description)
+    {
+        var issue = CreateIssueToCorrect();
+
+        Assert.Throws<DomainException>(() =>
+            issue.Correct(userId: 7, categoryId: 4, location, description, IssueSeverity.High, Now.AddMinutes(5)));
+
+        Assert.Equal(2, issue.CategoryId);
+        Assert.Equal("Hytt 7321", issue.Location);
+        Assert.Equal(IssueSeverity.Low, issue.Severity);
+        Assert.Single(issue.Events);
+        Assert.Equal(1, issue.Version);
+    }
+
+    // US-1.8, fjärde kriteriet: en svårighetsgrad som saknas (0) eller inte är någon nivå (7) nekas.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(7)]
+    public void Correct_SeverityThatIsNoLevel_ThrowsAndChangesNothing(int severity)
+    {
+        var issue = CreateIssueToCorrect();
+
+        Assert.Throws<DomainException>(() =>
+            issue.Correct(userId: 7, categoryId: 2, "Hytt 7312", "Låset går inte att låsa", (IssueSeverity)severity, Now.AddMinutes(5)));
+
+        Assert.Equal("Hytt 7321", issue.Location);
+        Assert.Equal(IssueSeverity.Low, issue.Severity);
+        Assert.Single(issue.Events);
+    }
+
+    // En för lång plats nekas vid rättning, precis som när problemet loggas.
+    [Fact]
+    public void Correct_TooLongLocation_ThrowsAndChangesNothing()
+    {
+        var issue = CreateIssueToCorrect();
+
+        Assert.Throws<DomainException>(() =>
+            issue.Correct(userId: 7, categoryId: 2, new string('a', Issue.MaxLocationLength + 1), "Text", IssueSeverity.Low, Now.AddMinutes(5)));
+
+        Assert.Equal("Hytt 7321", issue.Location);
+        Assert.Single(issue.Events);
+    }
+
     // En plats som är längre än gränsen ska nekas, så att ingen kan fylla databasen med orimligt långa texter.
     [Fact]
     public void Constructor_TooLongLocation_ThrowsDomainException()

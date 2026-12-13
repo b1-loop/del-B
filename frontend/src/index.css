@@ -480,6 +480,13 @@ a.card:focus-visible {
   color: var(--muted);
 }
 
+/* Det som stod före en rättning, på en egen rad under "rättade", i dämpad text. */
+.history .previous {
+  display: block;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
 /* Dämpad text för tomma listor och korta förklaringar. */
 .empty {
   margin: 0;

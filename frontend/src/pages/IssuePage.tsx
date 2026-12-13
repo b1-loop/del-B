@@ -9,6 +9,7 @@ import { ErrorMessage } from '../components/ErrorMessage.tsx'
 import { Loading } from '../components/Loading.tsx'
 import { SeverityPill } from '../components/SeverityPill.tsx'
 import { archiveSearchPath } from '../utils/archive.ts'
+import { describePrevious } from '../utils/history.ts'
 import { formatWhen } from '../utils/time.ts'
 
 // Samma tre lägen som i de andra vyerna: laddar, fel eller klar. Problemet finns bara i läget "ready".
@@ -168,6 +169,15 @@ function IssueContent({ issue }: { issue: IssueDetails }) {
         Loggad av {issue.createdByName}, {formatWhen(issue.createdAt)}
       </p>
 
+      {/* Knappen "Rätta" (US-1.8). Den visas bara när API:t har svarat att den inloggade får rätta just nu:
+          den som loggade, så länge skiftet pågår, eller skiftledaren. Ett stängt problem har aldrig knappen.
+          Det är ingen spärr. Den som skriver adressen själv möter API:ts kontroll (MB-7). */}
+      {issue.canCorrect && (
+        <Link className="btn ghost" to={`/problem/${issue.id}/ratta`}>
+          Rätta
+        </Link>
+      )}
+
       <div className="sec">Historik</div>
 
       {/* Historiken är en ordnad lista (<ol>), eftersom ordningen betyder något: äldst först. */}
@@ -176,7 +186,13 @@ function IssueContent({ issue }: { issue: IssueDetails }) {
           // Historiken går bara att lägga till i och sorteras aldrig om, så radens plats duger som "key".
           <li key={index}>
             <time>{formatWhen(item.at)}</time>
-            <span>{describeEvent(item)}</span>
+            <span>
+              {describeEvent(item)}
+              {/* En rättning visar också vad som stod förut, så att inget försvinner utan spår (MB-7). */}
+              {item.type === 'Corrected' && (
+                <small className="previous">Stod förut: {describePrevious(item).join(' · ')}</small>
+              )}
+            </span>
           </li>
         ))}
       </ol>
@@ -189,6 +205,11 @@ function IssueContent({ issue }: { issue: IssueDetails }) {
 function describeEvent(item: IssueHistoryItem): string {
   if (item.type === 'Created') {
     return `${item.userName}: loggade`
+  }
+
+  // En rättning har ingen kommentar. Vad som stod förut visas på en egen rad under.
+  if (item.type === 'Corrected') {
+    return `${item.userName}: rättade`
   }
 
   if (item.type === 'Closed' && item.toStatus !== null) {

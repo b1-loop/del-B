@@ -533,6 +533,13 @@ public class HandoverServiceTests
             return Task.FromResult(_shifts.GetValueOrDefault(shiftId));
         }
 
+        // Skiftet som pågick på arbetsplatsen vid tidpunkten. Överlämningen använder inte frågan,
+        // men kontraktet kräver att metoden finns.
+        public Task<Shift?> GetAtAsync(int workplaceId, DateTime atUtc)
+        {
+            return Task.FromResult(_shifts.Values.FirstOrDefault(shift => shift.WorkplaceId == workplaceId && shift.IsOngoingAt(atUtc)));
+        }
+
         // Det skift på arbetsplatsen som börjar tidigast vid eller efter tidpunkten, som det riktiga repositoryt.
         public Task<int?> GetNextShiftIdAsync(int workplaceId, DateTime fromUtc)
         {
@@ -654,6 +661,7 @@ public class HandoverServiceTests
         public Task<IssueDetails?> GetDetailsAsync(int issueId) => throw new NotSupportedException();
         public Task<IReadOnlyList<string>> GetLocationsLoggedSinceAsync(int workplaceId, int categoryId, DateTime sinceUtc) => throw new NotSupportedException();
         public Task<IReadOnlyList<string>> GetLocationsLoggedBetweenAsync(int workplaceId, int categoryId, DateTime fromUtc, DateTime toUtc) => throw new NotSupportedException();
+        public Task<IReadOnlyList<string>> GetOtherLocationsLoggedBetweenAsync(int workplaceId, int categoryId, DateTime fromUtc, DateTime toUtc, int exceptIssueId) => throw new NotSupportedException();
         public Task<IReadOnlyList<OpenIssueItem>> GetOpenInCategoryAsync(int workplaceId, int categoryId) => throw new NotSupportedException();
         public Task<IReadOnlyList<ClosedIssueItem>> SearchClosedAsync(int workplaceId, IReadOnlyList<string> words, DateTime? closedFromUtc, int limit) => throw new NotSupportedException();
         public Task AddAsync(Issue issue) => throw new NotSupportedException();

@@ -26,7 +26,7 @@ public class MetricsServiceTests
 
     public MetricsServiceTests()
     {
-        _routes.AddRoute(Sara.Id, new ManagedRoute(RouteId, "Göteborg–Kiel", new List<RouteWorkplace>()));
+        _routes.AddRoute(Sara.Id, new ManagedRoute(RouteId, "Göteborg–Frederikshavn", new List<RouteWorkplace>()));
         _routes.AddRoute(Robin.Id, new ManagedRoute(OtherRouteId, "Annan rutt", new List<RouteWorkplace>()));
         _service = new MetricsService(_routes, _metrics);
     }
@@ -44,7 +44,7 @@ public class MetricsServiceTests
         var metrics = await _service.GetRouteMetricsAsync(Sara, RouteId, Now);
 
         Assert.Equal(RouteId, metrics.RouteId);
-        Assert.Equal("Göteborg–Kiel", metrics.RouteName);
+        Assert.Equal("Göteborg–Frederikshavn", metrics.RouteName);
         Assert.Equal(new[] { new MonthlyRecurrence(2026, 12, TotalIssues: 2, RecurringIssues: 1, Percent: 50) }, metrics.RecurringPerMonth);
         Assert.Equal(new HandoverPunctuality(Counted: 1, InTime: 1, Percent: 100, StillWithinTime: 0, TargetPercent: 90), metrics.Handovers);
     }

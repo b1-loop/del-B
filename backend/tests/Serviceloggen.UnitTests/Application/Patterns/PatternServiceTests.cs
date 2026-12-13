@@ -27,7 +27,7 @@ public class PatternServiceTests
 
     public PatternServiceTests()
     {
-        _patterns.AddRoute(Sara.Id, new ManagedRoute(RouteId, "Göteborg–Kiel", new List<RouteWorkplace>
+        _patterns.AddRoute(Sara.Id, new ManagedRoute(RouteId, "Göteborg–Frederikshavn", new List<RouteWorkplace>
         {
             new(ShipId, "M/S Nordvåg"),
             new(TerminalId, "Terminal Göteborg"),
@@ -143,7 +143,7 @@ public class PatternServiceTests
         Assert.Equal(0, patterns.TotalIssues);
         Assert.Empty(patterns.PerCategory);
         Assert.Empty(patterns.MostRecurring);
-        Assert.Equal("Göteborg–Kiel", patterns.RouteName);
+        Assert.Equal("Göteborg–Frederikshavn", patterns.RouteName);
         Assert.Equal(new[] { "M/S Nordvåg", "Terminal Göteborg" }, patterns.Workplaces.Select(workplace => workplace.Name));
     }
 

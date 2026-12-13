@@ -11,10 +11,10 @@ public class RouteTests
     public void Constructor_ValidName_SetsTrimmedName()
     {
         // När: vi skapar en rutt med mellanslag runt namnet.
-        var route = new Route("  Göteborg–Kiel ");
+        var route = new Route("  Göteborg–Frederikshavn ");
 
         // Så: namnet sparas utan dem.
-        Assert.Equal("Göteborg–Kiel", route.Name);
+        Assert.Equal("Göteborg–Frederikshavn", route.Name);
     }
 
     // En rutt utan namn ska inte gå att skapa. Testet körs en gång per [InlineData].

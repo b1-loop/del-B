@@ -404,8 +404,8 @@ public class IssueServiceTests
     private void AddShipAtSeaAndTerminal()
     {
         var departure = new OngoingDeparture(OngoingDepartureId, Now.AddHours(-1), Now.AddHours(13), "abcd2345");
-        _workplaces.AddOverview(new WorkplaceOverview(ShipId, "M/S Nordvåg", WorkplaceType.Ship, "Göteborg–Kiel", departure));
-        _workplaces.AddOverview(new WorkplaceOverview(TerminalId, "Terminal Göteborg", WorkplaceType.Terminal, "Göteborg–Kiel", OngoingDeparture: null));
+        _workplaces.AddOverview(new WorkplaceOverview(ShipId, "M/S Nordvåg", WorkplaceType.Ship, "Göteborg–Frederikshavn", departure));
+        _workplaces.AddOverview(new WorkplaceOverview(TerminalId, "Terminal Göteborg", WorkplaceType.Terminal, "Göteborg–Frederikshavn", OngoingDeparture: null));
     }
 
     // US-1.1, första kriteriet: problemet sparas med status Öppen, fartyget, den pågående avgången, tiden och den som loggade.
@@ -457,7 +457,7 @@ public class IssueServiceTests
     [Fact]
     public async Task LogIssue_OnShipInPort_SavesIssueWithoutDeparture()
     {
-        _workplaces.AddOverview(new WorkplaceOverview(ShipId, "M/S Nordvåg", WorkplaceType.Ship, "Göteborg–Kiel", OngoingDeparture: null));
+        _workplaces.AddOverview(new WorkplaceOverview(ShipId, "M/S Nordvåg", WorkplaceType.Ship, "Göteborg–Frederikshavn", OngoingDeparture: null));
         var ida = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
 
         await _service.LogIssueAsync(ida, ShipId, ValidRequest, Now);

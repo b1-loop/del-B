@@ -5,7 +5,7 @@ namespace Serviceloggen.Application.Metrics;
 
 // Båda mätvärdena för en rutt. Det här är svaret från MetricsService och det som API:t lämnar ut.
 public record RouteMetrics(
-    // Ruttens id och namn, t.ex. "Göteborg–Kiel". Namnet visas i rubriken.
+    // Ruttens id och namn, t.ex. "Göteborg–Frederikshavn". Namnet visas i rubriken.
     int RouteId,
     string RouteName,
     // Mätvärde 1: en rad per månad som har problem, äldsta månaden först.

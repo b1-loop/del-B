@@ -110,12 +110,12 @@ public class AddCommentEndpointTests : IAsyncLifetime
         var issueId = await LogIssueAsync(staff, "Kommentarhytt 602");
 
         await staff.PostAsJsonAsync($"/api/issues/{issueId}/comments", new { comment = "Tekniker kallad." });
-        var response = await shiftLeader.PostAsJsonAsync($"/api/issues/{issueId}/comments", new { comment = "Tekniker kommer i Kiel." });
+        var response = await shiftLeader.PostAsJsonAsync($"/api/issues/{issueId}/comments", new { comment = "Tekniker kommer i Frederikshavn." });
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         var history = await GetHistoryAsync(staff, issueId);
         Assert.Equal(new[] { "Testpersonal", "Testpersonal", "Testledare" }, history.Select(row => row.GetProperty("userName").GetString()));
-        Assert.Equal("Tekniker kommer i Kiel.", history[2].GetProperty("comment").GetString());
+        Assert.Equal("Tekniker kommer i Frederikshavn.", history[2].GetProperty("comment").GetString());
     }
 
     // US-1.5, andra kriteriet: en tom kommentar sparas inte. Det gäller också bara mellanslag och ett anrop utan text.

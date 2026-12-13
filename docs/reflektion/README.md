@@ -41,8 +41,8 @@ Tre regler lades till efter lärarens återkoppling på Del A, när mycket redan
 ## Avvägningar
 
 - **PostgreSQL i stället för SQL Server (beslut 1).** Det tycker jag var rätt val. Skälet i beslutsloggen är att PostgreSQL är enklare och billigare att köra i Docker och i drift.
-- **En användare kan inte byta lösenord, och ett konto kan inte stängas av (beslut 82).** Det är jag minst nöjd med.
-- **Inget MediatR, CQRS eller AutoMapper (beslut 6).** Det är jag också mindre nöjd med. Projektet anropar tjänsterna direkt och kopierar fälten för hand i stället.
+- **En användare kan inte byta lösenord, och ett konto kan inte stängas av (beslut 82).** Det är jag minst nöjd med. Det hade inte dugt i ett riktigt system.
+- **Inget MediatR, CQRS eller AutoMapper (beslut 6).** Det är jag också mindre nöjd med. Jag tycker att projektet hade blivit bättre med dem: MediatR hjälper med anropen, CQRS delar upp läsning och kommandon så att de kan optimeras var för sig, och AutoMapper mappar data. Nu anropar projektet tjänsterna direkt och kopierar fälten för hand.
 
 ## Nästa version
 
@@ -50,6 +50,8 @@ Det första jag skulle bygga är:
 
 1. Att en användare kan byta lösenord och att ett konto kan stängas av.
 2. En logg över vem som har läst vad.
+
+Jag skulle också införa MediatR, CQRS och AutoMapper. Att göra det i efterhand är ett stort arbete, så det ryms inte i den här versionen. Enligt AI:s bedömning är AutoMapper minst arbete, eftersom läsmodellerna kan bytas en i taget. MediatR och CQRS är mer: varje metod i tjänsterna blir en egen klass, och de flesta enhetstester behöver skrivas om, eftersom de skapar tjänsterna direkt.
 
 ## Att arbeta med AI
 

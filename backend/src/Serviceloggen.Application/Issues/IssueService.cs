@@ -174,7 +174,7 @@ public class IssueService
     // Hämtar ett problem med sin historik (wireframe V4).
     // Kastar ForbiddenException om problemet hör till en arbetsplats som användaren inte får se,
     // eller om det inte finns alls (MB-3).
-    public async Task<IssueDetails> GetIssueAsync(CurrentUser user, int issueId)
+    public async Task<IssueDetails> GetIssueAsync(CurrentUser user, int issueId, DateTime utcNow)
     {
         // Här måste problemet hämtas först: det är problemet som säger vilken arbetsplats det hör till.
         // Det hämtade lämnas inte ut förrän kontrollen nedanför har gått igenom.
@@ -192,6 +192,13 @@ public class IssueService
         {
             throw new ForbiddenException(IssueNotAllowed);
         }
+
+        // Får användaren rätta problemet just nu (US-1.8)? Svaret följer med, så att appen vet om knappen "Rätta"
+        // ska visas. Regeln är densamma som när rättningen skickas in, plus att problemet måste vara öppet.
+        // "&&" stannar vid det första nejet, så för ett stängt problem ställs ingen fråga om skift.
+        var canCorrect = issue.Status == IssueStatus.Open
+            && await CanCorrectAsync(user, issue.WorkplaceId, issue.CreatedById, issue.CreatedAt, utcNow);
+        issue = issue with { CanCorrect = canCorrect };
 
         // Ett problem som inte är återkommande har loggats en gång, och då behövs ingen fråga till databasen.
         if (!issue.IsRecurring)

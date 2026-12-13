@@ -14,6 +14,8 @@ namespace Serviceloggen.IntegrationTests;
 // Samlar beviset för MB-2: någon försöker radera ett problem för att dölja att det har hänt (KF-4).
 // 1. DELETE /api/issues/{id} nekas för alla roller, eftersom det inte finns någon sådan endpoint, och problemet finns kvar.
 // 2. Historiken på ett stängt problem går inte att ändra. Den går bara att lägga till i, och bara medan problemet är öppet.
+// 3. Sedan US-1.8 finns PUT /api/issues/{id}, som rättar ett öppet problem. Den skriver inte om historiken:
+//    en rättning lägger till en rad med det som stod förut, och de rader som fanns är orörda.
 //
 // Klassen har en egen rutt, "Testrutt Arkiv", med fartyget "M/S Testarkiv" och två konton:
 // 7901 (personal) och 7902 (skiftledare). Varje test loggar ett eget problem där.
@@ -103,8 +105,8 @@ public class NothingIsDeletedTests : IAsyncLifetime
     // Skiftledaren, som har mest behörighet på arbetsplatsen, provar varje metod som brukar ändra eller radera,
     // på problemet självt och på adresserna för kommentarer och stängning, plus några påhittade adresser för historiken.
     // Svaret är 405 (adressen finns, men inte med den metoden) eller 404 (adressen finns inte). Problemet är oförändrat.
+    // PUT på problemet självt står inte med här: den finns sedan US-1.8 och har två egna tester nedanför.
     [Theory]
-    [InlineData("PUT", "")]
     [InlineData("PATCH", "")]
     [InlineData("PUT", "/comments")]
     [InlineData("PATCH", "/comments")]
@@ -133,6 +135,63 @@ public class NothingIsDeletedTests : IAsyncLifetime
 
         Assert.Contains(response.StatusCode, new[] { HttpStatusCode.MethodNotAllowed, HttpStatusCode.NotFound });
         Assert.Equal(before, await ReadIssueJsonAsync(issueId));
+    }
+
+    // PUT finns för att rätta ett problem (US-1.8), men den tar bara emot kategori, plats, svårighetsgrad och beskrivning.
+    // Ett anrop som i stället försöker skriva om historiken och statusen saknar de fälten och nekas med 400.
+    // Problemet är oförändrat.
+    [Fact]
+    public async Task Put_TryingToRewriteHistoryAndStatus_Returns400AndIssueIsUnchanged()
+    {
+        var issueId = await LogIssueAsync("Arkivhytt 905");
+        var shiftLeader = await _factory.CreateClientForAsync(TestShiftLeaderNumber);
+        await shiftLeader.PostAsJsonAsync($"/api/issues/{issueId}/comments", new { comment = "Tekniker kallad." });
+        var before = await ReadIssueJsonAsync(issueId);
+
+        var response = await shiftLeader.PutAsJsonAsync($"/api/issues/{issueId}", new { comment = "Inget har hänt.", status = "Resolved", history = Array.Empty<object>(), version = 2 });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(before, await ReadIssueJsonAsync(issueId));
+    }
+
+    // En rättning som går igenom skriver inte om något i historiken (MB-2, MB-7). Också med extra fält i anropet
+    // som försöker byta status och tömma historiken är de rader som fanns exakt som förut,
+    // statusen är densamma, och det enda som har hänt med historiken är att en rad har lagts till sist.
+    [Fact]
+    public async Task Put_ValidCorrection_OnlyAddsToHistoryAndNeverChangesEarlierRowsOrStatus()
+    {
+        var issueId = await LogIssueAsync("Arkivhytt 906");
+        var shiftLeader = await _factory.CreateClientForAsync(TestShiftLeaderNumber);
+        await shiftLeader.PostAsJsonAsync($"/api/issues/{issueId}/comments", new { comment = "Tekniker kallad." });
+        var before = JsonDocument.Parse(await ReadIssueJsonAsync(issueId)).RootElement;
+        var historyBefore = before.GetProperty("history").EnumerateArray().Select(item => item.GetRawText()).ToList();
+
+        var response = await shiftLeader.PutAsJsonAsync($"/api/issues/{issueId}", new
+        {
+            categoryId = before.GetProperty("categoryId").GetInt32(),
+            location = "Arkivhytt 960",
+            description = before.GetProperty("description").GetString(),
+            severity = before.GetProperty("severity").GetString(),
+            version = before.GetProperty("version").GetInt32(),
+            // Fält som inte hör till en rättning. API:t ska inte bry sig om dem.
+            status = "Resolved",
+            history = Array.Empty<object>(),
+            createdByName = "Någon annan"
+        });
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        var after = JsonDocument.Parse(await ReadIssueJsonAsync(issueId)).RootElement;
+        var historyAfter = after.GetProperty("history").EnumerateArray().Select(item => item.GetRawText()).ToList();
+
+        // Så: de två rader som fanns är tecken för tecken desamma, och en rad har lagts till.
+        Assert.Equal(historyBefore.Count + 1, historyAfter.Count);
+        Assert.Equal(historyBefore, historyAfter.Take(historyBefore.Count));
+        Assert.Equal("Arkivhytt 906", after.GetProperty("history").EnumerateArray().Last().GetProperty("previousLocation").GetString());
+
+        // Och: det som inte hör till en rättning är orört.
+        Assert.Equal("Open", after.GetProperty("status").GetString());
+        Assert.Equal(before.GetProperty("createdByName").GetString(), after.GetProperty("createdByName").GetString());
+        Assert.Equal(before.GetProperty("createdAt").GetString(), after.GetProperty("createdAt").GetString());
     }
 
     // MB-2, andra punkten: historiken på ett stängt problem går inte att ändra.

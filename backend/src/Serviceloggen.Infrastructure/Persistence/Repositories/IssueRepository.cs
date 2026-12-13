@@ -177,6 +177,7 @@ public class IssueRepository : IIssueRepository
                 CreatedByName = createdBy.Name,
                 issue.CreatedAt,
                 issue.Version,
+                issue.CreatedById,
             })
             // Id är unikt, så det finns en rad eller ingen. Finns ingen blir svaret null.
             .SingleOrDefaultAsync();
@@ -201,7 +202,16 @@ public class IssueRepository : IIssueRepository
                 issueEvent.ToStatus,
                 issueEvent.Comment,
                 user.Name,
-                issueEvent.At))
+                issueEvent.At,
+                // Namnet på kategorin som stod före en rättning (US-1.8). Det blir en liten fråga inuti frågan:
+                // "namnet på kategorin med det här id:t". Finns inget tidigare id blir svaret null.
+                _db.Categories
+                    .Where(category => category.Id == issueEvent.PreviousCategoryId)
+                    .Select(category => category.Name)
+                    .FirstOrDefault(),
+                issueEvent.PreviousLocation,
+                issueEvent.PreviousSeverity,
+                issueEvent.PreviousDescription))
             .ToListAsync();
 
         // Sätter ihop de två svaren till läsmodellen.
@@ -219,7 +229,9 @@ public class IssueRepository : IIssueRepository
             head.CreatedByName,
             head.CreatedAt,
             head.Version,
-            history);
+            history,
+            // "CreatedById:" namnger parametern, eftersom de två förvalda före den hoppas över.
+            CreatedById: head.CreatedById);
     }
 
     // Hämtar platserna för problem på arbetsplatsen i kategorin som har loggats sedan en viss tidpunkt (KF-6).

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Serviceloggen.Domain.Enums;
 
 namespace Serviceloggen.Application.Issues;
@@ -40,11 +41,18 @@ public record IssueDetails(
     // fram till att det här problemet loggades, det här problemet inräknat (US-3.1, KF-6).
     // Värdet sparas inte i databasen. IssueService räknar fram det för återkommande problem.
     // "= 1" är ett förvalt värde: ett problem som inte är återkommande har loggats en gång, sig självt.
-    int TimesLogged = 1);
+    int TimesLogged = 1,
+    // Sant om den som frågar får rätta problemet just nu (US-1.8). Appen visar knappen "Rätta" bara då.
+    // Värdet sparas inte i databasen. IssueService räknar fram det med samma regel som PUT /api/issues/{id} använder.
+    // Det är en hjälp för appen och inget skydd: API:t kontrollerar behörigheten igen när rättningen skickas (MB-7).
+    bool CanCorrect = false,
+    // Id för den som loggade. IssueService behöver det för regeln "sitt eget problem" (US-1.8).
+    // [JsonIgnore] gör att värdet inte följer med i svaret från API:t: appen behöver namnet, inte id-numret.
+    [property: JsonIgnore] int CreatedById = 0);
 
 // En rad i historiken: vem som gjorde vad och när, t.ex. "19:40 Ida: tekniker kallad".
 public record IssueHistoryItem(
-    // Skapad, Kommentar eller Stängd.
+    // Skapad, Kommentar, Stängd eller Rättad.
     IssueEventType Type,
     // Statusen som problemet fick genom händelsen. Saknas för en vanlig kommentar.
     IssueStatus? ToStatus,
@@ -53,4 +61,10 @@ public record IssueHistoryItem(
     // Namnet på den som gjorde händelsen.
     string UserName,
     // När det hände, i UTC.
-    DateTime At);
+    DateTime At,
+    // Det som stod förut, för en rättning (US-1.8, MB-7). Bara de fält som ändrades har ett värde.
+    // Kategorin visas med sitt namn, eftersom ett id-nummer inte säger användaren något.
+    string? PreviousCategoryName = null,
+    string? PreviousLocation = null,
+    IssueSeverity? PreviousSeverity = null,
+    string? PreviousDescription = null);

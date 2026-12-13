@@ -224,7 +224,7 @@ public class IssueServiceTests
         _issues.AddEarlier(ShipId, CabinCategoryId, "hytt  7312", DetailsLoggedAt.AddDays(-12));
         _issues.AddEarlier(ShipId, CabinCategoryId, "Hytt 7312", DetailsLoggedAt.AddDays(-25));
 
-        var issue = await _service.GetIssueAsync(IdaOnShip, ShipIssueId);
+        var issue = await _service.GetIssueAsync(IdaOnShip, ShipIssueId, Now);
 
         Assert.Equal(3, issue.TimesLogged);
     }
@@ -239,7 +239,7 @@ public class IssueServiceTests
         _issues.AddEarlier(ShipId, CabinCategoryId + 1, "Hytt 7312", DetailsLoggedAt.AddDays(-3));
         _issues.AddEarlier(TerminalId, CabinCategoryId, "Hytt 7312", DetailsLoggedAt.AddDays(-3));
 
-        var issue = await _service.GetIssueAsync(IdaOnShip, ShipIssueId);
+        var issue = await _service.GetIssueAsync(IdaOnShip, ShipIssueId, Now);
 
         Assert.Equal(2, issue.TimesLogged);
     }
@@ -254,7 +254,7 @@ public class IssueServiceTests
         _issues.AddEarlier(ShipId, CabinCategoryId, "Hytt 7312", DetailsLoggedAt.AddDays(-31));
         _issues.AddEarlier(ShipId, CabinCategoryId, "Hytt 7312", DetailsLoggedAt.AddMinutes(1));
 
-        var issue = await _service.GetIssueAsync(IdaOnShip, ShipIssueId);
+        var issue = await _service.GetIssueAsync(IdaOnShip, ShipIssueId, Now);
 
         Assert.Equal(2, issue.TimesLogged);
         var request = Assert.Single(_issues.BetweenRequests);
@@ -267,7 +267,7 @@ public class IssueServiceTests
     {
         AddOneIssuePerWorkplace();
 
-        var issue = await _service.GetIssueAsync(IdaOnShip, ShipIssueId);
+        var issue = await _service.GetIssueAsync(IdaOnShip, ShipIssueId, Now);
 
         Assert.Equal(1, issue.TimesLogged);
         Assert.Empty(_issues.BetweenRequests);
@@ -280,7 +280,7 @@ public class IssueServiceTests
         AddRecurringShipIssue();
         var terminalStaff = new CurrentUser(Id: 9, UserRole.Staff, WorkplaceId: TerminalId);
 
-        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetIssueAsync(terminalStaff, ShipIssueId));
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetIssueAsync(terminalStaff, ShipIssueId, Now));
 
         Assert.Empty(_issues.BetweenRequests);
     }
@@ -294,7 +294,7 @@ public class IssueServiceTests
         AddOneIssuePerWorkplace();
         var user = new CurrentUser(Id: 7, role, WorkplaceId: ShipId);
 
-        var issue = await _service.GetIssueAsync(user, ShipIssueId);
+        var issue = await _service.GetIssueAsync(user, ShipIssueId, Now);
 
         Assert.Equal("Hytt 7312", issue.Location);
         Assert.Single(issue.History);
@@ -309,7 +309,7 @@ public class IssueServiceTests
         AddOneIssuePerWorkplace();
         var user = new CurrentUser(Id: 7, role, WorkplaceId: ShipId);
 
-        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetIssueAsync(user, TerminalIssueId));
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetIssueAsync(user, TerminalIssueId, Now));
     }
 
     // MB-3 åt andra hållet: terminalpersonal får inte läsa ett problem på fartyget.
@@ -319,7 +319,7 @@ public class IssueServiceTests
         AddOneIssuePerWorkplace();
         var omar = new CurrentUser(Id: 8, UserRole.Staff, WorkplaceId: TerminalId);
 
-        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetIssueAsync(omar, ShipIssueId));
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetIssueAsync(omar, ShipIssueId, Now));
     }
 
     // Beslut 35: ett problem som inte finns ger exakt samma nej som ett problem på en annan arbetsplats,
@@ -330,8 +330,8 @@ public class IssueServiceTests
         AddOneIssuePerWorkplace();
         var user = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
 
-        var unknown = await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetIssueAsync(user, 999));
-        var other = await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetIssueAsync(user, TerminalIssueId));
+        var unknown = await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetIssueAsync(user, 999, Now));
+        var other = await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetIssueAsync(user, TerminalIssueId, Now));
 
         Assert.Equal(other.Message, unknown.Message);
     }
@@ -343,7 +343,7 @@ public class IssueServiceTests
         AddOneIssuePerWorkplace();
         var user = new CurrentUser(Id: 7, UserRole.Staff, WorkplaceId: ShipId);
 
-        var error = await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetIssueAsync(user, TerminalIssueId));
+        var error = await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetIssueAsync(user, TerminalIssueId, Now));
 
         Assert.DoesNotContain("Incheckning", error.Message);
         Assert.DoesNotContain("Terminal", error.Message);
@@ -356,7 +356,7 @@ public class IssueServiceTests
         AddOneIssuePerWorkplace();
         var admin = new CurrentUser(Id: 9, UserRole.Admin, WorkplaceId: null);
 
-        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetIssueAsync(admin, ShipIssueId));
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetIssueAsync(admin, ShipIssueId, Now));
     }
 
     // Ruttansvarig läser problem på alla arbetsplatser på sin rutt.
@@ -370,7 +370,7 @@ public class IssueServiceTests
         _workplaces.AddManagedWorkplace(workplaceId: TerminalId, userId: SaraId);
         var sara = new CurrentUser(SaraId, UserRole.RouteManager, WorkplaceId: null);
 
-        var issue = await _service.GetIssueAsync(sara, issueId);
+        var issue = await _service.GetIssueAsync(sara, issueId, Now);
 
         Assert.Equal(expectedLocation, issue.Location);
     }
@@ -383,7 +383,7 @@ public class IssueServiceTests
         _workplaces.AddManagedWorkplace(workplaceId: ShipId, userId: SaraId);
         var other = new CurrentUser(Id: 31, UserRole.RouteManager, WorkplaceId: null);
 
-        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetIssueAsync(other, TerminalIssueId));
+        await Assert.ThrowsAsync<ForbiddenException>(() => _service.GetIssueAsync(other, TerminalIssueId, Now));
 
         // Så: frågan som ställdes gällde terminalen (problemets arbetsplats) och den här användaren.
         Assert.Equal((TerminalId, 31), Assert.Single(_workplaces.RouteChecks));

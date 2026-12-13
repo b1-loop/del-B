@@ -20,10 +20,26 @@ const typeLabels: Record<WorkplaceType, string> = {
   Terminal: 'Terminal',
 }
 
-// Startvyn för ruttansvarig: arbetsplatserna på mina rutter (US-5.2, andra kriteriet).
-// Ruttansvarig har ingen egen arbetsplats utan väljer en här och ser sedan dess öppna problem.
-// Vyn har inga knappar som ändrar något, eftersom ruttansvarig bara får läsa.
-export function ManagedWorkplaces() {
+// Texterna i vyn, per sorts lista. Ruttansvarig ser arbetsplatserna på sina rutter, och admin ser alla (#87).
+// Det är samma anrop och samma lista. API:t avgör vad som kommer tillbaka. Här skiljer sig bara orden.
+const texts = {
+  managed: {
+    heading: 'Mina arbetsplatser',
+    empty: 'Du är inte kopplad till någon rutt än.',
+    note: 'Du ser alla arbetsplatser på dina rutter. Det är bara skiftledaren på plats som kan stänga ett problem.',
+  },
+  all: {
+    heading: 'Alla arbetsplatser',
+    empty: 'Det finns inga arbetsplatser än.',
+    note: 'Du kan läsa problemen på alla arbetsplatser. Du kan inte logga, kommentera, rätta eller stänga problem.',
+  },
+}
+
+// Listan över arbetsplatser att välja bland: för ruttansvarig de på hens rutter (US-5.2, andra kriteriet),
+// för admin alla som finns (#87). Ingen av dem har en egen arbetsplats, utan väljer en här och ser sedan dess öppna problem.
+// Vyn har inga knappar som ändrar något, eftersom båda bara får läsa.
+// "scope" talar om vilka texter som ska visas. Det styr inte vad som hämtas.
+export function ManagedWorkplaces({ scope }: { scope: 'managed' | 'all' }) {
   const { logout } = useAuth()
   const [state, setState] = useState<ViewState>({ status: 'loading' })
 
@@ -73,10 +89,12 @@ export function ManagedWorkplaces() {
 
   return (
     <>
-      <div className="sec">Mina arbetsplatser ({workplaces.length})</div>
+      <div className="sec">
+        {texts[scope].heading} ({workplaces.length})
+      </div>
 
       {workplaces.length === 0 ? (
-        <p className="empty">Du är inte kopplad till någon rutt än.</p>
+        <p className="empty">{texts[scope].empty}</p>
       ) : (
         <ul className="issue-list">
           {workplaces.map((workplace) => (
@@ -95,14 +113,14 @@ export function ManagedWorkplaces() {
       )}
 
       {/* En knapp per rutt till mönstervyn (US-3.2). En ruttansvarig kan ha flera rutter, och mönstren visas per rutt.
-          Bara ruttansvarig ser den här vyn, och API:t nekar alla andra som skriver adressen. */}
+          Bara ruttansvarig och admin ser den här vyn, och API:t nekar alla andra som skriver adressen. */}
       {distinctRoutes(workplaces).map((route) => (
         <Link key={route.id} className="btn ghost" to={`/rutter/${route.id}/monster`}>
           Mönster: {route.name}
         </Link>
       ))}
 
-      <p className="empty">Du ser alla arbetsplatser på dina rutter. Det är bara skiftledaren på plats som kan stänga ett problem.</p>
+      <p className="empty">{texts[scope].note}</p>
     </>
   )
 }
